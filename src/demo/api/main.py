@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from functools import lru_cache
 import json
+from os import environ
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -13,12 +14,12 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
-from pronouncedfish_engine import PaskettiRecognizer, PhonemeRecognizer, analyze, load_audio
+from pronouncedfish_engine import PhonemeRecognizer, analyze, create_recognizer, load_audio
+from pronouncedfish_engine.recognizers import MODEL_DIRECTORIES
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "demo" / "audio"
-MODEL = ROOT / "engine" / "models" / "pasketti-phonetic"
 ANALYSIS = ROOT / "demo" / "saved_results.json"
 LATEST_SESSION = ROOT / "demo" / "latest_session.json"
 HISTORY = ROOT / "demo" / "history.json"
@@ -63,11 +64,18 @@ def _manifest():
 
 
 @lru_cache(maxsize=1)
-def get_recognizer() -> PhonemeRecognizer:
-    if not MODEL.is_dir():
-        raise HTTPException(status_code=503, detail="Local recognition model is missing")
-    # Load on first analysis, then retain the 1.26 GB checkpoint in memory.
-    return PaskettiRecognizer(MODEL)
+def get_recognizer(model: str = "pasketti") -> PhonemeRecognizer:
+    if model not in MODEL_DIRECTORIES:
+        raise HTTPException(status_code=503, detail="GHOTI_PHONEME_MODEL must be pasketti or mfa")
+    directory = ROOT / "engine" / MODEL_DIRECTORIES[model]
+    if model == "pasketti":
+        if not directory.is_dir():
+            raise HTTPException(status_code=503, detail="Local recognition model is missing")
+        return create_recognizer(model, directory)
+    try:
+        return create_recognizer(model, directory)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 def _sample(sample_id: str):
@@ -155,7 +163,7 @@ def analyze_sample(sample_id: str):
     try:
         started = perf_counter()
         with _inference_lock:
-            recognizer = get_recognizer()
+            recognizer = get_recognizer(environ.get("GHOTI_PHONEME_MODEL", "pasketti"))
             model_ms = (perf_counter() - started) * 1000
             prepared = perf_counter()
             audio = load_audio(path)
