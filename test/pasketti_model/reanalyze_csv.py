@@ -7,13 +7,18 @@ COLUMNS = ["session_id", "utterance_id", "word", "actual_ipa", "status", "pred_p
 OUTPUT_COLUMNS = COLUMNS + ["ref_phones", "accuracy", "phone_error_rate"]
 
 TIE_BARS = {"\u0361", "\u035c"}  # ͡ and ͜
+REPORT_PATH = "new.txt"
 
+
+# ---------------------------------------------------------------------------
+# Phone building / cleanup
+# ---------------------------------------------------------------------------
 
 def ipa_to_phones(ipa):
     """Split an IPA string into phone tokens and join them with '|'.
 
-    No cleanup: every symbol is kept exactly as it appears (syllable dots,
-    aspiration marks, odd characters, etc.). The only grouping done is
+    Raw split, no cleanup: every symbol is kept exactly as it appears
+    (syllable dots, aspiration marks, etc.). The only grouping done is
     keeping diacritics attached to the symbol they modify, so e͡ɪ and kʰ
     stay as single tokens instead of being torn apart.
     """
@@ -34,6 +39,48 @@ def ipa_to_phones(ipa):
     return "|".join(tokens)
 
 
+def _is_orphan_modifier(tok):
+    """True if a token is made up only of modifier/combining marks."""
+    return bool(tok) and all(unicodedata.category(c) in ("Mn", "Lm") for c in tok)
+
+
+def strip_ref_phones(ref_phones):
+    """Remove syllable dots (and related junk) from a '|'-joined ref_phones string.
+
+    Handles:
+      - standalone '.' tokens                      k|.|e      -> k|e
+      - dots glued onto another token              .k|e       -> k|e
+      - doubled / leading / trailing dots          .|.|k|e|.  -> k|e
+      - whitespace-only or empty tokens            k||e| |k   -> k|e|k
+      - a modifier left stranded by a removed dot  k|.ʰ|e     -> kʰ|e
+    """
+    cleaned = []
+    for tok in ref_phones.split("|"):
+        tok = tok.replace(".", "").strip()
+        if not tok:
+            continue
+        if cleaned and _is_orphan_modifier(tok):
+            cleaned[-1] += tok  # reattach to the phone it modifies
+        else:
+            cleaned.append(tok)
+    return "|".join(cleaned)
+
+
+def strip_pred_phones(pred_phones):
+    """Normalize a '|'-joined pred_phones string: ɚ -> ə|r."""
+    out = []
+    for tok in pred_phones.split("|"):
+        if tok == "ɚ":
+            out.extend(["ə", "r"])
+        elif tok:
+            out.append(tok)
+    return "|".join(out)
+
+
+# ---------------------------------------------------------------------------
+# CSV rewrite
+# ---------------------------------------------------------------------------
+
 def extract_columns(input_path, output_path, columns=COLUMNS):
     # utf-8 matters here: the IPA symbols (ʃ, ɛ, e͡ɪ, etc.) are non-ASCII
     with open(input_path, newline="", encoding="utf-8") as infile:
@@ -47,7 +94,8 @@ def extract_columns(input_path, output_path, columns=COLUMNS):
             writer = csv.DictWriter(outfile, fieldnames=OUTPUT_COLUMNS, extrasaction="ignore")
             writer.writeheader()
             for row in reader:
-                row["ref_phones"] = ipa_to_phones(row["actual_ipa"])
+                row["ref_phones"] = strip_ref_phones(ipa_to_phones(row["actual_ipa"]))
+                row["pred_phones"] = strip_pred_phones(row["pred_phones"])
                 row["accuracy"], row["phone_error_rate"] = "", ""
 
                 # Only assessed rows with a reference get scored
@@ -62,6 +110,10 @@ def extract_columns(input_path, output_path, columns=COLUMNS):
 
                 writer.writerow(row)
 
+
+# ---------------------------------------------------------------------------
+# Scoring
+# ---------------------------------------------------------------------------
 
 def split_phones(s):
     return s.split("|") if s else []
@@ -94,7 +146,8 @@ def edit_ops(ref, hyp):
     return S, D, I
 
 
-def evaluate(path, title="Pasketti model evaluation"):
+def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
+    """Score the output CSV and write the summary to report_path."""
     status_counts = Counter()
     total_errors = total_ref = 0
     clip_rates = []
@@ -122,22 +175,26 @@ def evaluate(path, title="Pasketti model evaluation"):
     assessed = status_counts["assessed"]
     scored = len(clip_rates)
 
-    print(f"=== {title} ===")
-    print(f"{'Rows read':<24}: {rows_read}")
+    lines = [f"=== {title} ===", f"{'Rows read':<24}: {rows_read}"]
     for status, count in status_counts.most_common():
-        print(f"  {status:<22}: {count}")
-    print(f"{'Assessed clips':<24}: {assessed}/{rows_read}")
+        lines.append(f"  {status:<22}: {count}")
+    lines.append(f"{'Assessed clips':<24}: {assessed}/{rows_read}")
     if scored:
-        print(f"{'Corpus phone error rate':<24}: {total_errors / total_ref:.2%}")
-        print(f"{'Mean clip error rate':<24}: {sum(clip_rates) / scored:.2%}")
-        print(f"{'Exact phone-seq match':<24}: {exact / scored:.2%}")
+        lines.append(f"{'Corpus phone error rate':<24}: {total_errors / total_ref:.2%}")
+        lines.append(f"{'Mean clip error rate':<24}: {sum(clip_rates) / scored:.2%}")
+        lines.append(f"{'Exact phone-seq match':<24}: {exact / scored:.2%}")
     else:
-        print("No assessed clips with a reference to score.")
+        lines.append("No assessed clips with a reference to score.")
+
+    with open(report_path, "w", encoding="utf-8") as out:
+        out.write("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print(f"Usage: {sys.argv[0]} input.csv output.csv")
+    if len(sys.argv) not in (3, 4):
+        print(f"Usage: {sys.argv[0]} input.csv output.csv [report.txt]")
         sys.exit(1)
+    report = sys.argv[3] if len(sys.argv) == 4 else REPORT_PATH
     extract_columns(sys.argv[1], sys.argv[2])
-    evaluate(sys.argv[2])
+    evaluate(sys.argv[2], report)
+    print(f"Report written to {report}")
