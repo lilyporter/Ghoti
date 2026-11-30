@@ -66,7 +66,8 @@ def _manifest():
 @lru_cache(maxsize=1)
 def get_recognizer(model: str = "pasketti") -> PhonemeRecognizer:
     if model not in MODEL_DIRECTORIES:
-        raise HTTPException(status_code=503, detail="GHOTI_PHONEME_MODEL must be pasketti or mfa")
+        choices = ", ".join(MODEL_DIRECTORIES)
+        raise HTTPException(status_code=503, detail=f"GHOTI_PHONEME_MODEL must be one of {choices}")
     directory = ROOT / "engine" / MODEL_DIRECTORIES[model]
     if model == "pasketti":
         if not directory.is_dir():
