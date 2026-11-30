@@ -39,33 +39,6 @@ python -m demo.prepare_history "C:/path/to/Penney/dataset.csv"
 
 Recordings, generated results, and local playlist overrides are Git-ignored.
 
-### Optional MFA recognizer
-
-Pasketti is the default. To try the experimental MFA recognizer, install Kalpy
-in the `phoneme-engine` environment and download the [English US ARPA v3.0.0
-checkpoint](https://github.com/MontrealCorpusTools/mfa-models/releases/tag/acoustic-english_us_arpa-v3.0.0).
-Extract `english_us_arpa.zip` and put the extracted directory at
-`src/engine/models/mfa-english-us-arpa`. Its `meta.json` should be directly inside
-that directory.
-
-```powershell
-conda install -n phoneme-engine -c conda-forge kalpy=0.10.4 numpy=1.26.4
-python -m pronouncedfish_engine recognize demo/audio/real/e5bt16f122_u1.wav --model mfa --model-dir engine/models/mfa-english-us-arpa
-```
-
-To select MFA for the demo, set `$env:GHOTI_PHONEME_MODEL = "mfa"` in PowerShell
-or `export GHOTI_PHONEME_MODEL=mfa` in Bash or Zsh before starting the API.
-The first recognition in each process compiles MFA's phone graph and can take
-tens of seconds. MFA runs locally with audio alone. It can misidentify phones
-on the demo clips, and its predictions require clinician review. The Penney
-history generator uses Pasketti.
-
-The opt-in MFA integration test uses `GHOTI_TEST_MFA_MODEL_DIR` for the extracted
-checkpoint and `GHOTI_TEST_SPEECH_COMMANDS_DIR` for the extracted
-[`mini_speech_commands` recording set](https://www.tensorflow.org/tutorials/audio/simple_audio).
-With both variables set and the engine's `analysis` and `dev` extras installed,
-run `python -m pytest engine/tests -m integration` from `src/`.
-
 ### Optional BabAR recognizer
 
 [BabAR](https://github.com/MarvinLvn/BabAR) is a child-speech phoneme recognizer.
