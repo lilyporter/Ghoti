@@ -1,4 +1,5 @@
 import csv
+import re
 import sys
 import unicodedata
 from collections import Counter
@@ -8,6 +9,11 @@ OUTPUT_COLUMNS = COLUMNS + ["ref_phones", "stripped_pred_phones", "accuracy", "p
 
 TIE_BARS = {"\u0361", "\u035c"}  # ͡ and ͜
 REPORT_PATH = "new.txt"
+TIE_RE = re.compile("[\u0361\u035c]")  # splits on ͡ or ͜
+ASPIRATION = "\u02b0"  # ʰ
+LABIALIZATION = "\u02b7"  # ʷ
+ASCII_G = "g"          # U+0067, plain keyboard g
+IPA_G = "\u0261"       # U+0261, IPA script ɡ (what Allosaurus outputs)
 
 # Base IPA vowel symbols. Glides (w, j), rhotics (ɹ, r), h, etc. count as consonants.
 VOWELS = set("aeiouyɪʏɨʉɯʊøɘɵɤəɛœɜɞʌɔæɐɶɑɒɚɝ")
@@ -94,6 +100,63 @@ def remove_vowels(phones):
     return "|".join(t for t in phones.split("|") if t and not is_vowel(t))
 
 
+def split_tie_bars(phones, log=None):
+    """Split tie-bar pairs into separate phones: t͡ʃ -> t|ʃ, d͡ʒ -> d|ʒ.
+
+    Any token joined by a tie bar (͡ or ͜) is split at the bar. If a Counter is
+    passed as `log`, each split token is tallied so you can see what was split.
+    """
+    out = []
+    for tok in phones.split("|"):
+        if TIE_RE.search(tok):
+            if log is not None:
+                log[tok] += 1
+            out.extend(p for p in TIE_RE.split(tok) if p)
+        elif tok:
+            out.append(tok)
+    return "|".join(out)
+
+
+def remove_aspiration(phones):
+    """Remove the aspiration diacritic ʰ from every token: kʰ -> k, tʷʰ -> tʷ."""
+    out = []
+    for tok in phones.split("|"):
+        tok = tok.replace(ASPIRATION, "")
+        if tok:
+            out.append(tok)
+    return "|".join(out)
+
+
+def split_labialization(phones):
+    """Turn the labialization diacritic ʷ into its own w phone after the base: tʷ -> t|w."""
+    out = []
+    for tok in phones.split("|"):
+        if LABIALIZATION in tok:
+            base = tok.replace(LABIALIZATION, "")
+            if base:
+                out.append(base)
+            out.append("w")
+        elif tok:
+            out.append(tok)
+    return "|".join(out)
+
+
+def unify_g(phones):
+    """Map the plain keyboard g (U+0067) to the IPA script ɡ (U+0261).
+
+    They look nearly identical but are different code points, so without this
+    a reference g and a predicted ɡ compare as a mismatch.
+    """
+    return phones.replace(ASCII_G, IPA_G)
+
+
+def normalize_phones(phones, log=None):
+    """Shared cleanup for ref and pred: drop vowels, split tie-bar pairs,
+    remove aspiration, split ʷ into a following w, unify g."""
+    phones = split_tie_bars(remove_vowels(phones), log)
+    return unify_g(split_labialization(remove_aspiration(phones)))
+
+
 # ---------------------------------------------------------------------------
 # CSV rewrite
 # ---------------------------------------------------------------------------
@@ -107,13 +170,17 @@ def extract_columns(input_path, output_path, columns=COLUMNS):
         if missing:
             raise KeyError(f"Input CSV is missing columns: {missing}")
 
+        split_counts = Counter()  # tie-bar tokens that got split, for the report
+
         with open(output_path, "w", newline="", encoding="utf-8") as outfile:
             writer = csv.DictWriter(outfile, fieldnames=OUTPUT_COLUMNS, extrasaction="ignore")
             writer.writeheader()
             for row in reader:
                 # pred_phones stays as the original; the stripped version is a new column
-                row["ref_phones"] = remove_vowels(strip_ref_phones(ipa_to_phones(row["actual_ipa"])))
-                row["stripped_pred_phones"] = remove_vowels(strip_pred_phones(row["pred_phones"]))
+                row["ref_phones"] = normalize_phones(
+                    strip_ref_phones(ipa_to_phones(row["actual_ipa"])), split_counts)
+                row["stripped_pred_phones"] = normalize_phones(
+                    strip_pred_phones(row["pred_phones"]), split_counts)
                 row["accuracy"], row["phone_error_rate"] = "", ""
 
                 # Only assessed rows with a reference get scored
@@ -127,6 +194,8 @@ def extract_columns(input_path, output_path, columns=COLUMNS):
                         row["accuracy"] = f"{max(0.0, 1 - per):.4f}"
 
                 writer.writerow(row)
+
+    return split_counts
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +233,7 @@ def edit_ops(ref, hyp):
     return S, D, I
 
 
-def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
+def evaluate(path, report_path=REPORT_PATH, split_counts=None, title="Pasketti model evaluation"):
     """Score the output CSV (ref_phones vs stripped_pred_phones), print the
     summary, and also write it to report_path."""
     status_counts = Counter()
@@ -205,6 +274,12 @@ def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
     else:
         lines.append("No assessed clips with a reference to score.")
 
+    if split_counts:
+        lines.append("Tie-bar splits (token -> phones : count)")
+        for tok, count in split_counts.most_common():
+            parts = "|".join(p for p in TIE_RE.split(tok) if p)
+            lines.append(f"  {tok} -> {parts} : {count}")
+
     report = "\n".join(lines)
     print(report)
     with open(report_path, "w", encoding="utf-8") as out:
@@ -216,5 +291,5 @@ if __name__ == "__main__":
         print(f"Usage: {sys.argv[0]} input.csv output.csv [report.txt]")
         sys.exit(1)
     report_file = sys.argv[3] if len(sys.argv) == 4 else REPORT_PATH
-    extract_columns(sys.argv[1], sys.argv[2])
-    evaluate(sys.argv[2], report_file)
+    split_counts = extract_columns(sys.argv[1], sys.argv[2])
+    evaluate(sys.argv[2], report_file, split_counts)
