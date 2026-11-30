@@ -4,10 +4,13 @@ import unicodedata
 from collections import Counter
 
 COLUMNS = ["session_id", "utterance_id", "word", "actual_ipa", "status", "pred_phones"]
-OUTPUT_COLUMNS = COLUMNS + ["ref_phones", "accuracy", "phone_error_rate"]
+OUTPUT_COLUMNS = COLUMNS + ["ref_phones", "stripped_pred_phones", "accuracy", "phone_error_rate"]
 
 TIE_BARS = {"\u0361", "\u035c"}  # ͡ and ͜
 REPORT_PATH = "new.txt"
+
+# Base IPA vowel symbols. Glides (w, j), rhotics (ɹ, r), h, etc. count as consonants.
+VOWELS = set("aeiouyɪʏɨʉɯʊøɘɵɤəɛœɜɞʌɔæɐɶɑɒɚɝ")
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +80,20 @@ def strip_pred_phones(pred_phones):
     return "|".join(out)
 
 
+def is_vowel(token):
+    """A token is a vowel if its first base symbol is one (so diphthongs like e͡ɪ count)."""
+    for ch in token:
+        if unicodedata.category(ch) in ("Mn", "Lm"):  # skip leading diacritics/modifiers
+            continue
+        return ch.lower() in VOWELS
+    return False
+
+
+def remove_vowels(phones):
+    """Drop vowel tokens from a '|'-joined phone string, keeping consonants only."""
+    return "|".join(t for t in phones.split("|") if t and not is_vowel(t))
+
+
 # ---------------------------------------------------------------------------
 # CSV rewrite
 # ---------------------------------------------------------------------------
@@ -94,14 +111,15 @@ def extract_columns(input_path, output_path, columns=COLUMNS):
             writer = csv.DictWriter(outfile, fieldnames=OUTPUT_COLUMNS, extrasaction="ignore")
             writer.writeheader()
             for row in reader:
-                row["ref_phones"] = strip_ref_phones(ipa_to_phones(row["actual_ipa"]))
-                row["pred_phones"] = strip_pred_phones(row["pred_phones"])
+                # pred_phones stays as the original; the stripped version is a new column
+                row["ref_phones"] = remove_vowels(strip_ref_phones(ipa_to_phones(row["actual_ipa"])))
+                row["stripped_pred_phones"] = remove_vowels(strip_pred_phones(row["pred_phones"]))
                 row["accuracy"], row["phone_error_rate"] = "", ""
 
                 # Only assessed rows with a reference get scored
                 if row["status"] == "assessed":
                     ref = split_phones(row["ref_phones"])
-                    hyp = split_phones(row["pred_phones"])
+                    hyp = split_phones(row["stripped_pred_phones"])
                     if ref:
                         S, D, I = edit_ops(ref, hyp)
                         per = (S + D + I) / len(ref)
@@ -147,7 +165,8 @@ def edit_ops(ref, hyp):
 
 
 def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
-    """Score the output CSV and write the summary to report_path."""
+    """Score the output CSV (ref_phones vs stripped_pred_phones), print the
+    summary, and also write it to report_path."""
     status_counts = Counter()
     total_errors = total_ref = 0
     clip_rates = []
@@ -160,7 +179,7 @@ def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
                 continue
 
             ref = split_phones(row["ref_phones"])
-            hyp = split_phones(row["pred_phones"])
+            hyp = split_phones(row["stripped_pred_phones"])
             if not ref:  # nothing to score against
                 continue
 
@@ -186,15 +205,16 @@ def evaluate(path, report_path=REPORT_PATH, title="Pasketti model evaluation"):
     else:
         lines.append("No assessed clips with a reference to score.")
 
+    report = "\n".join(lines)
+    print(report)
     with open(report_path, "w", encoding="utf-8") as out:
-        out.write("\n".join(lines) + "\n")
+        out.write(report + "\n")
 
 
 if __name__ == "__main__":
     if len(sys.argv) not in (3, 4):
         print(f"Usage: {sys.argv[0]} input.csv output.csv [report.txt]")
         sys.exit(1)
-    report = sys.argv[3] if len(sys.argv) == 4 else REPORT_PATH
+    report_file = sys.argv[3] if len(sys.argv) == 4 else REPORT_PATH
     extract_columns(sys.argv[1], sys.argv[2])
-    evaluate(sys.argv[2], report)
-    print(f"Report written to {report}")
+    evaluate(sys.argv[2], report_file)
