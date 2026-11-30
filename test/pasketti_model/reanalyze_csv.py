@@ -1,22 +1,93 @@
+
 import csv
 import re
 import sys
 import unicodedata
 from collections import Counter
 
-COLUMNS = ["session_id", "utterance_id", "word", "actual_ipa", "status", "pred_phones"]
-OUTPUT_COLUMNS = COLUMNS + ["ref_phones", "stripped_pred_phones", "accuracy", "phone_error_rate"]
+COLUMNS = [
+    "session_id",
+    "utterance_id",
+    "word",
+    "actual_ipa",
+    "status",
+    "pred_phones"
+]
 
-TIE_BARS = {"\u0361", "\u035c"}  # ͡ and ͜
+OUTPUT_COLUMNS = COLUMNS + [
+    "audio_quality",
+    "ref_phones",
+    "stripped_pred_phones",
+    "accuracy",
+    "phone_error_rate"
+]
+
+TIE_BARS = {"\u0361", "\u035c"}
 REPORT_PATH = "new.txt"
-TIE_RE = re.compile("[\u0361\u035c]")  # splits on ͡ or ͜
-ASPIRATION = "\u02b0"  # ʰ
-LABIALIZATION = "\u02b7"  # ʷ
-ASCII_G = "g"          # U+0067, plain keyboard g
-IPA_G = "\u0261"       # U+0261, IPA script ɡ (what Allosaurus outputs)
+TIE_RE = re.compile("[\u0361\u035c]")
 
-# Base IPA vowel symbols. Glides (w, j), rhotics (ɹ, r), h, etc. count as consonants.
+ASPIRATION = "\u02b0"
+LABIALIZATION = "\u02b7"
+PALATALIZATION = "\u02b2"
+PALATAL_GLIDE = "j"
+
+ASCII_G = "g"
+IPA_G = "\u0261"
+
+DARK_L = "\u026b"
+REGULAR_L = "l"
+
+IGNORE_PHONES = {"x"}
+
+SYLLABIC_MARKS = {"\u0329", "\u030d", "\u032f"}
+
 VOWELS = set("aeiouyɪʏɨʉɯʊøɘɵɤəɛœɜɞʌɔæɐɶɑɒɚɝ")
+
+
+# ---------------------------------------------------------------------------
+# Poor-audio list
+# ---------------------------------------------------------------------------
+
+def load_poor_audio_ids(list_path):
+    """
+    Load poor-audio IDs from a text file.
+
+    Example:
+        e5at01f121_u52
+        e5at01f122_u5
+        e5at01f122_u11
+
+    Each line represents:
+        session_id_utterance_id
+    """
+
+    poor_audio_ids = set()
+
+    if not list_path:
+        return poor_audio_ids
+
+    with open(list_path, encoding="utf-8") as infile:
+
+        for line_number, line in enumerate(infile, start=1):
+
+            item = line.strip()
+
+            # Ignore blank lines and comments.
+            if not item or item.startswith("#"):
+                continue
+
+            if "_" not in item:
+                raise ValueError(
+                    f"Invalid poor-audio ID on line {line_number}: "
+                    f"{item!r}. Expected session_id_utterance_id."
+                )
+
+            # Split at the final underscore.
+            session_id, utterance_id = item.rsplit("_", 1)
+
+            poor_audio_ids.add((session_id, utterance_id))
+
+    return poor_audio_ids
 
 
 # ---------------------------------------------------------------------------
@@ -24,23 +95,20 @@ VOWELS = set("aeiouyɪʏɨʉɯʊøɘɵɤəɛœɜɞʌɔæɐɶɑɒɚɝ")
 # ---------------------------------------------------------------------------
 
 def ipa_to_phones(ipa):
-    """Split an IPA string into phone tokens and join them with '|'.
+    """Split IPA into phone tokens, preserving attached diacritics."""
 
-    Raw split, no cleanup: every symbol is kept exactly as it appears
-    (syllable dots, aspiration marks, etc.). The only grouping done is
-    keeping diacritics attached to the symbol they modify, so e͡ɪ and kʰ
-    stay as single tokens instead of being torn apart.
-    """
     tokens = []
-    join_next = False  # set after a tie bar so the next symbol joins the same token
+    join_next = False
 
     for ch in ipa:
-        is_combining = unicodedata.category(ch) == "Mn"   # ͡ ̃ ̩ etc.
-        is_modifier = unicodedata.category(ch) == "Lm"    # ʰ ʷ ʲ etc.
+
+        is_combining = unicodedata.category(ch) == "Mn"
+        is_modifier = unicodedata.category(ch) == "Lm"
 
         if tokens and (join_next or is_combining or is_modifier):
             tokens[-1] += ch
             join_next = ch in TIE_BARS
+
         else:
             tokens.append(ch)
             join_next = ch in TIE_BARS
@@ -49,149 +117,333 @@ def ipa_to_phones(ipa):
 
 
 def _is_orphan_modifier(tok):
-    """True if a token is made up only of modifier/combining marks."""
-    return bool(tok) and all(unicodedata.category(c) in ("Mn", "Lm") for c in tok)
+    """True if a token consists only of modifier/combining marks."""
+
+    return bool(tok) and all(
+        unicodedata.category(c) in ("Mn", "Lm")
+        for c in tok
+    )
 
 
 def strip_ref_phones(ref_phones):
-    """Remove syllable dots (and related junk) from a '|'-joined ref_phones string.
+    """Remove syllable dots and related junk."""
 
-    Handles:
-      - standalone '.' tokens                      k|.|e      -> k|e
-      - dots glued onto another token              .k|e       -> k|e
-      - doubled / leading / trailing dots          .|.|k|e|.  -> k|e
-      - whitespace-only or empty tokens            k||e| |k   -> k|e|k
-      - a modifier left stranded by a removed dot  k|.ʰ|e     -> kʰ|e
-    """
     cleaned = []
+
     for tok in ref_phones.split("|"):
+
         tok = tok.replace(".", "").strip()
+
         if not tok:
             continue
+
         if cleaned and _is_orphan_modifier(tok):
-            cleaned[-1] += tok  # reattach to the phone it modifies
+            cleaned[-1] += tok
+
         else:
             cleaned.append(tok)
+
     return "|".join(cleaned)
 
 
 def strip_pred_phones(pred_phones):
-    """Normalize a '|'-joined pred_phones string: ɚ -> ə|r."""
+    """Normalize ɚ into ə|r."""
+
     out = []
+
     for tok in pred_phones.split("|"):
+
         if tok == "ɚ":
             out.extend(["ə", "r"])
+
         elif tok:
             out.append(tok)
+
     return "|".join(out)
 
 
 def is_vowel(token):
-    """A token is a vowel if its first base symbol is one (so diphthongs like e͡ɪ count)."""
+    """Determine whether a token begins with a vowel."""
+
     for ch in token:
-        if unicodedata.category(ch) in ("Mn", "Lm"):  # skip leading diacritics/modifiers
+
+        if unicodedata.category(ch) in ("Mn", "Lm"):
             continue
+
         return ch.lower() in VOWELS
+
     return False
 
 
 def remove_vowels(phones):
-    """Drop vowel tokens from a '|'-joined phone string, keeping consonants only."""
-    return "|".join(t for t in phones.split("|") if t and not is_vowel(t))
+    """Drop vowel tokens."""
+
+    return "|".join(
+        t for t in phones.split("|")
+        if t and not is_vowel(t)
+    )
 
 
 def split_tie_bars(phones, log=None):
-    """Split tie-bar pairs into separate phones: t͡ʃ -> t|ʃ, d͡ʒ -> d|ʒ.
+    """Split affricates into separate phones."""
 
-    Any token joined by a tie bar (͡ or ͜) is split at the bar. If a Counter is
-    passed as `log`, each split token is tallied so you can see what was split.
-    """
     out = []
+
     for tok in phones.split("|"):
+
         if TIE_RE.search(tok):
+
             if log is not None:
                 log[tok] += 1
-            out.extend(p for p in TIE_RE.split(tok) if p)
+
+            out.extend(
+                p for p in TIE_RE.split(tok) if p
+            )
+
         elif tok:
             out.append(tok)
+
     return "|".join(out)
 
 
 def remove_aspiration(phones):
-    """Remove the aspiration diacritic ʰ from every token: kʰ -> k, tʷʰ -> tʷ."""
+    """Remove aspiration diacritics."""
+
     out = []
+
     for tok in phones.split("|"):
+
         tok = tok.replace(ASPIRATION, "")
+
         if tok:
             out.append(tok)
+
+    return "|".join(out)
+
+
+def split_palatalization(phones):
+    """Convert palatalization ʲ into a separate j phone."""
+
+    out = []
+
+    for tok in phones.split("|"):
+
+        if PALATALIZATION in tok:
+
+            base = tok.replace(PALATALIZATION, "")
+
+            if base:
+                out.append(base)
+
+            out.append(PALATAL_GLIDE)
+
+        elif tok:
+            out.append(tok)
+
     return "|".join(out)
 
 
 def split_labialization(phones):
-    """Turn the labialization diacritic ʷ into its own w phone after the base: tʷ -> t|w."""
+    """Convert labialization ʷ into a separate w phone."""
+
     out = []
+
     for tok in phones.split("|"):
+
         if LABIALIZATION in tok:
+
             base = tok.replace(LABIALIZATION, "")
+
             if base:
                 out.append(base)
+
             out.append("w")
+
         elif tok:
             out.append(tok)
+
     return "|".join(out)
 
 
 def unify_g(phones):
-    """Map the plain keyboard g (U+0067) to the IPA script ɡ (U+0261).
+    """Map ASCII g to IPA ɡ."""
 
-    They look nearly identical but are different code points, so without this
-    a reference g and a predicted ɡ compare as a mismatch.
-    """
     return phones.replace(ASCII_G, IPA_G)
 
 
+def normalize_dark_l(phones):
+    """Map dark l to regular l."""
+
+    return phones.replace(DARK_L, REGULAR_L)
+
+
+def remove_syllabicity_marks(phones):
+    """Remove syllabicity and non-syllabicity diacritics."""
+
+    out = []
+
+    for tok in phones.split("|"):
+
+        for mark in SYLLABIC_MARKS:
+            tok = tok.replace(mark, "")
+
+        if tok:
+            out.append(tok)
+
+    return "|".join(out)
+
+
+def remove_ignored_phones(phones):
+    """Remove phones that should be entirely disregarded."""
+
+    return "|".join(
+        tok for tok in phones.split("|")
+        if tok and tok not in IGNORE_PHONES
+    )
+
+
 def normalize_phones(phones, log=None):
-    """Shared cleanup for ref and pred: drop vowels, split tie-bar pairs,
-    remove aspiration, split ʷ into a following w, unify g."""
-    phones = split_tie_bars(remove_vowels(phones), log)
-    return unify_g(split_labialization(remove_aspiration(phones)))
+    """
+    Shared cleanup for reference and predicted phones.
+
+    - Drop vowels
+    - Split tie-bar pairs
+    - Remove aspiration
+    - Convert palatalization into a separate j phone
+    - Split labialization into a separate w phone
+    - Unify g and ɡ
+    - Normalize dark l
+    - Remove syllabicity marks
+    - Remove ignored phones
+    """
+
+    phones = split_tie_bars(
+        remove_vowels(phones),
+        log
+    )
+
+    phones = remove_syllabicity_marks(phones)
+    phones = remove_aspiration(phones)
+    phones = split_palatalization(phones)
+    phones = split_labialization(phones)
+    phones = unify_g(phones)
+    phones = normalize_dark_l(phones)
+    phones = remove_ignored_phones(phones)
+
+    return phones
 
 
 # ---------------------------------------------------------------------------
 # CSV rewrite
 # ---------------------------------------------------------------------------
 
-def extract_columns(input_path, output_path, columns=COLUMNS):
-    # utf-8 matters here: the IPA symbols (ʃ, ɛ, e͡ɪ, etc.) are non-ASCII
+def extract_columns(
+    input_path,
+    output_path,
+    columns=COLUMNS,
+    poor_audio_path=None
+):
+    """
+    Extract and normalize CSV columns.
+
+    Poor-audio rows are retained in the output CSV but marked
+    with audio_quality = poor_audio.
+    """
+
+    poor_audio_ids = load_poor_audio_ids(poor_audio_path)
+
     with open(input_path, newline="", encoding="utf-8") as infile:
+
         reader = csv.DictReader(infile)
 
-        missing = [c for c in columns if c not in reader.fieldnames]
+        missing = [
+            c for c in columns
+            if c not in reader.fieldnames
+        ]
+
         if missing:
-            raise KeyError(f"Input CSV is missing columns: {missing}")
+            raise KeyError(
+                f"Input CSV is missing columns: {missing}"
+            )
 
-        split_counts = Counter()  # tie-bar tokens that got split, for the report
+        split_counts = Counter()
 
-        with open(output_path, "w", newline="", encoding="utf-8") as outfile:
-            writer = csv.DictWriter(outfile, fieldnames=OUTPUT_COLUMNS, extrasaction="ignore")
+        with open(
+            output_path,
+            "w",
+            newline="",
+            encoding="utf-8"
+        ) as outfile:
+
+            writer = csv.DictWriter(
+                outfile,
+                fieldnames=OUTPUT_COLUMNS,
+                extrasaction="ignore"
+            )
+
             writer.writeheader()
-            for row in reader:
-                # pred_phones stays as the original; the stripped version is a new column
-                row["ref_phones"] = normalize_phones(
-                    strip_ref_phones(ipa_to_phones(row["actual_ipa"])), split_counts)
-                row["stripped_pred_phones"] = normalize_phones(
-                    strip_pred_phones(row["pred_phones"]), split_counts)
-                row["accuracy"], row["phone_error_rate"] = "", ""
 
-                # Only assessed rows with a reference get scored
+            for row in reader:
+
+                # -------------------------------------------------------
+                # Flag poor-audio clips
+                # -------------------------------------------------------
+
+                clip_id = (
+                    row["session_id"],
+                    row["utterance_id"]
+                )
+
+                if clip_id in poor_audio_ids:
+                    row["audio_quality"] = "poor_audio"
+                else:
+                    row["audio_quality"] = "ok"
+
+                # -------------------------------------------------------
+                # Normalize reference phones
+                # -------------------------------------------------------
+
+                row["ref_phones"] = normalize_phones(
+                    strip_ref_phones(
+                        ipa_to_phones(row["actual_ipa"])
+                    ),
+                    split_counts
+                )
+
+                # -------------------------------------------------------
+                # Normalize predicted phones
+                # -------------------------------------------------------
+
+                row["stripped_pred_phones"] = normalize_phones(
+                    strip_pred_phones(row["pred_phones"]),
+                    split_counts
+                )
+
+                row["accuracy"] = ""
+                row["phone_error_rate"] = ""
+
+                # -------------------------------------------------------
+                # Calculate individual clip scores
+                # -------------------------------------------------------
+
                 if row["status"] == "assessed":
+
                     ref = split_phones(row["ref_phones"])
-                    hyp = split_phones(row["stripped_pred_phones"])
+                    hyp = split_phones(
+                        row["stripped_pred_phones"]
+                    )
+
                     if ref:
+
                         S, D, I = edit_ops(ref, hyp)
+
                         per = (S + D + I) / len(ref)
+
                         row["phone_error_rate"] = f"{per:.4f}"
-                        row["accuracy"] = f"{max(0.0, 1 - per):.4f}"
+
+                        row["accuracy"] = (
+                            f"{max(0.0, 1 - per):.4f}"
+                        )
 
                 writer.writerow(row)
 
@@ -207,89 +459,294 @@ def split_phones(s):
 
 
 def edit_ops(ref, hyp):
-    """Return (S, D, I) from a Levenshtein alignment of two phone lists."""
+    """Return substitutions, deletions, and insertions."""
+
     n, m = len(ref), len(hyp)
-    dp = [[0] * (m + 1) for _ in range(n + 1)]
+
+    dp = [
+        [0] * (m + 1)
+        for _ in range(n + 1)
+    ]
+
     for i in range(n + 1):
         dp[i][0] = i
+
     for j in range(m + 1):
         dp[0][j] = j
+
     for i in range(1, n + 1):
+
         for j in range(1, m + 1):
-            sub = dp[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1])
-            dp[i][j] = min(sub, dp[i - 1][j] + 1, dp[i][j - 1] + 1)
-    i, j, S, D, I = n, m, 0, 0, 0
+
+            sub = (
+                dp[i - 1][j - 1]
+                + (ref[i - 1] != hyp[j - 1])
+            )
+
+            dp[i][j] = min(
+                sub,
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1
+            )
+
+    i, j = n, m
+    S, D, I = 0, 0, 0
+
     while i > 0 or j > 0:
-        if i > 0 and j > 0 and dp[i][j] == dp[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]):
+
+        if (
+            i > 0
+            and j > 0
+            and dp[i][j] == (
+                dp[i - 1][j - 1]
+                + (ref[i - 1] != hyp[j - 1])
+            )
+        ):
+
             S += ref[i - 1] != hyp[j - 1]
+
             i -= 1
             j -= 1
-        elif i > 0 and dp[i][j] == dp[i - 1][j] + 1:
+
+        elif (
+            i > 0
+            and dp[i][j] == dp[i - 1][j] + 1
+        ):
+
             D += 1
             i -= 1
+
         else:
+
             I += 1
             j -= 1
+
     return S, D, I
 
 
-def evaluate(path, report_path=REPORT_PATH, split_counts=None, title="Pasketti model evaluation"):
-    """Score the output CSV (ref_phones vs stripped_pred_phones), print the
-    summary, and also write it to report_path."""
+# ---------------------------------------------------------------------------
+# Aggregate evaluation
+# ---------------------------------------------------------------------------
+
+def evaluate(
+    path,
+    report_path=REPORT_PATH,
+    split_counts=None,
+    title="Pasketti model evaluation"
+):
+    """
+    Score reference vs predicted phones.
+
+    Poor-audio clips are excluded from all aggregate scoring
+    statistics, but remain in the CSV.
+    """
+
     status_counts = Counter()
-    total_errors = total_ref = 0
+    audio_quality_counts = Counter()
+
+    total_errors = 0
+    total_ref = 0
+
     clip_rates = []
     exact = 0
 
     with open(path, newline="", encoding="utf-8") as f:
+
         for row in csv.DictReader(f):
+
             status_counts[row["status"]] += 1
+
+            audio_quality = (
+                row.get("audio_quality", "ok") or "ok"
+            )
+
+            audio_quality_counts[audio_quality] += 1
+
+            # -------------------------------------------------------
+            # EXCLUDE POOR AUDIO FROM AGGREGATE ANALYSIS
+            # -------------------------------------------------------
+
+            if audio_quality == "poor_audio":
+                continue
+
             if row["status"] != "assessed":
                 continue
 
             ref = split_phones(row["ref_phones"])
-            hyp = split_phones(row["stripped_pred_phones"])
-            if not ref:  # nothing to score against
+
+            hyp = split_phones(
+                row["stripped_pred_phones"]
+            )
+
+            if not ref:
                 continue
 
             S, D, I = edit_ops(ref, hyp)
+
             errors = S + D + I
+
             total_errors += errors
             total_ref += len(ref)
-            clip_rates.append(errors / len(ref))
+
+            clip_rates.append(
+                errors / len(ref)
+            )
+
             exact += ref == hyp
 
+    # -----------------------------------------------------------
+    # Summary
+    # -----------------------------------------------------------
+
     rows_read = sum(status_counts.values())
+
+    poor_audio_count = audio_quality_counts["poor_audio"]
+
     assessed = status_counts["assessed"]
+
     scored = len(clip_rates)
 
-    lines = [f"=== {title} ===", f"{'Rows read':<24}: {rows_read}"]
+    eligible_assessed = assessed - sum(
+        1 for _ in []
+    )
+
+    # Count assessed poor-audio clips separately.
+    assessed_poor_audio = 0
+
+    with open(path, newline="", encoding="utf-8") as f:
+
+        for row in csv.DictReader(f):
+
+            if (
+                row["status"] == "assessed"
+                and row.get("audio_quality", "ok") == "poor_audio"
+            ):
+                assessed_poor_audio += 1
+
+    eligible_assessed = assessed - assessed_poor_audio
+
+    lines = [
+        f"=== {title} ===",
+        f"{'Rows read':<30}: {rows_read}"
+    ]
+
     for status, count in status_counts.most_common():
-        lines.append(f"  {status:<22}: {count}")
-    lines.append(f"{'Assessed clips':<24}: {assessed}/{rows_read}")
+
+        lines.append(
+            f"  {status:<28}: {count}"
+        )
+
+    lines.append(
+        f"{'Poor-audio clips excluded':<30}: {poor_audio_count}"
+    )
+
+    lines.append(
+        f"{'Assessed clips (eligible)':<30}: "
+        f"{eligible_assessed}/{rows_read - poor_audio_count}"
+    )
+
+    lines.append(
+        f"{'Scored clips':<30}: {scored}"
+    )
+
+    # -----------------------------------------------------------
+    # Aggregate metrics
+    # -----------------------------------------------------------
+
     if scored:
-        lines.append(f"{'Corpus phone error rate':<24}: {total_errors / total_ref:.2%}")
-        lines.append(f"{'Mean clip error rate':<24}: {sum(clip_rates) / scored:.2%}")
-        lines.append(f"{'Exact phone-seq match':<24}: {exact / scored:.2%}")
+
+        lines.append(
+            f"{'Corpus phone error rate':<30}: "
+            f"{total_errors / total_ref:.2%}"
+        )
+
+        lines.append(
+            f"{'Mean clip error rate':<30}: "
+            f"{sum(clip_rates) / scored:.2%}"
+        )
+
+        lines.append(
+            f"{'Exact phone-seq match':<30}: "
+            f"{exact / scored:.2%}"
+        )
+
     else:
-        lines.append("No assessed clips with a reference to score.")
+
+        lines.append(
+            "No eligible assessed clips with a reference to score."
+        )
+
+    # -----------------------------------------------------------
+    # Tie-bar report
+    # -----------------------------------------------------------
 
     if split_counts:
-        lines.append("Tie-bar splits (token -> phones : count)")
+
+        lines.append(
+            "Tie-bar splits (token -> phones : count)"
+        )
+
         for tok, count in split_counts.most_common():
-            parts = "|".join(p for p in TIE_RE.split(tok) if p)
-            lines.append(f"  {tok} -> {parts} : {count}")
+
+            parts = "|".join(
+                p for p in TIE_RE.split(tok) if p
+            )
+
+            lines.append(
+                f"  {tok} -> {parts} : {count}"
+            )
 
     report = "\n".join(lines)
+
     print(report)
-    with open(report_path, "w", encoding="utf-8") as out:
+
+    with open(
+        report_path,
+        "w",
+        encoding="utf-8"
+    ) as out:
+
         out.write(report + "\n")
 
 
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
-        print(f"Usage: {sys.argv[0]} input.csv output.csv [report.txt]")
+
+    if len(sys.argv) not in (3, 4, 5):
+
+        print(
+            f"Usage: {sys.argv[0]} input.csv output.csv "
+            "[report.txt] [poor_audio.txt]"
+        )
+
         sys.exit(1)
-    report_file = sys.argv[3] if len(sys.argv) == 4 else REPORT_PATH
-    split_counts = extract_columns(sys.argv[1], sys.argv[2])
-    evaluate(sys.argv[2], report_file, split_counts)
+
+    input_file = sys.argv[1]
+    output_file = sys.argv[2]
+
+    report_file = (
+        sys.argv[3]
+        if len(sys.argv) >= 4
+        else REPORT_PATH
+    )
+
+    poor_audio_file = (
+        sys.argv[4]
+        if len(sys.argv) == 5
+        else None
+    )
+
+    split_counts = extract_columns(
+        input_file,
+        output_file,
+        poor_audio_path=poor_audio_file
+    )
+
+    evaluate(
+        output_file,
+        report_file,
+        split_counts
+    )
