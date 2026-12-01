@@ -6,15 +6,19 @@ from pathlib import Path
 import sys
 from time import perf_counter
 
+from .audio import load_audio
+from .recognizers import MODEL_DIRECTORIES, create_recognizer
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="pronouncedfish-engine")
     commands = parser.add_subparsers(dest="command", required=True)
     download = commands.add_parser("download-model", help="Download pinned public model assets")
-    download.add_argument("--model-dir", type=Path, default=Path("models/pasketti-phonetic"))
+    download.add_argument("--model-dir", type=Path, default=MODEL_DIRECTORIES["pasketti"])
     recognize = commands.add_parser("recognize", help="Recognize an authorized local WAV/FLAC")
     recognize.add_argument("audio", type=Path)
-    recognize.add_argument("--model-dir", type=Path, default=Path("models/pasketti-phonetic"))
+    recognize.add_argument("--model", choices=MODEL_DIRECTORIES, default="pasketti")
+    recognize.add_argument("--model-dir", type=Path, help="Override the selected model directory")
     recognize.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     analysis = commands.add_parser("analyze", help="Compare saved recognition JSON with target phone tokens")
     analysis.add_argument("recognition", type=Path)
@@ -48,11 +52,8 @@ def main() -> int:
             directory = download_pasketti(args.model_dir)
             print(f"Verified model assets saved to {directory}")
             return 0
-        from .audio import load_audio
-        from .pasketti import PaskettiRecognizer
-
         started = perf_counter()
-        engine = PaskettiRecognizer(args.model_dir, device=args.device)
+        engine = create_recognizer(args.model, args.model_dir, device=args.device)
         load_ms = (perf_counter() - started) * 1000
         started = perf_counter()
         audio = load_audio(args.audio)

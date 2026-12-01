@@ -24,7 +24,7 @@ def main():
 
     clips = SAMPLES / "penney"
     clips.mkdir(exist_ok=True)
-    model = get_recognizer()
+    model = get_recognizer("pasketti")
     sessions = []
     for session_id in SESSION_IDS:
         attempts = []
