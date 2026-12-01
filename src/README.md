@@ -2,8 +2,9 @@
 
 This demo illustrates SLP-led guided practice. The iPad shows picture prompts,
 and prerecorded responses stand in for a child speaking. The laptop runs
-Pasketti and shows the SLP the target phones, model output, and audio playback
-at `/slp`. The demo stores sessions in local JSON.
+phoneme recognition with Pasketti by default and shows the SLP the target
+phones, model output, and audio playback at `/slp`. The demo stores sessions in
+local JSON.
 
 The [SRS](../docs/SRS/SRS.tex) treats guided practice and standardized testing
 as separate workflows. The dashboard's match counts compare model output
@@ -37,6 +38,24 @@ python -m demo.prepare_history "C:/path/to/Penney/dataset.csv"
 ```
 
 Recordings, generated results, and local playlist overrides are Git-ignored.
+
+### Optional BabAR recognizer
+
+[BabAR](https://github.com/MarvinLvn/BabAR) is a child-speech phoneme recognizer.
+It runs on the server CPU using the engine's existing Python dependencies.
+Put `best.ckpt` and `vocab-phoneme-tinyvox.json` from the [BabAR checkpoint](https://huggingface.co/MarvinLvn/BabAR/tree/206c9214880d805fd5d653973c976eb840c3bd71)
+in `src/engine/models/babar/weights/`. The engine loads these files locally. You
+can use the existing files if you already downloaded the checkpoint.
+
+From `src/`:
+
+```sh
+python -m pronouncedfish_engine recognize demo/audio/real/e5bt16f122_u1.wav --model babar --model-dir engine/models/babar
+```
+
+Set `GHOTI_PHONEME_MODEL=babar` before starting the demo API to use BabAR from
+the iPad. The single-model Pasketti remains the default. BabAR uses a multilingual
+phone inventory, so its transcription can differ from Pasketti's IPA notation.
 
 ## Run
 

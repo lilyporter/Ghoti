@@ -4,6 +4,7 @@ from .audio import load_audio
 from .analysis import analyze
 from .pasketti import PaskettiRecognizer
 from .recognition import AudioInput, PhonemeRecognizer, RecognitionResult
+from .recognizers import create_recognizer
 
 __all__ = ["AudioInput", "RecognitionResult", "PhonemeRecognizer", "PaskettiRecognizer",
-           "load_audio", "analyze"]
+           "create_recognizer", "load_audio", "analyze"]
