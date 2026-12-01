@@ -8,12 +8,16 @@ import io
 import re
 import wave
 import zipfile
+import shutil
+import requests
 from pathlib import Path
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import sync_playwright
 from auth.talkbank_auth import authenticate
+from util.talkbank_parse_utilities import contains_speech
+
 
 BASE_DIR = Path(__file__).resolve().parent
 AUTH_STATE = BASE_DIR / "auth/talkbank_auth.json"
@@ -23,6 +27,7 @@ AUDIO_DIR = OUTPUT_DIR / "audio"
 CLIPS_DIR = OUTPUT_DIR / "clips"
 ZIP_PATH = OUTPUT_DIR / "Preston.zip"
 CSV_PATH = OUTPUT_DIR / "dataset.csv"
+DISCARDED_CSV_PATH = OUTPUT_DIR / "discarded.csv"
 
 TRANSCRIPT_URL = "https://talkbank.org/data/phon/Clinical/Preston?f=zip"
 AUDIO_BASE_URL = "https://media.talkbank.org/phon/Clinical/Preston/CHAT"
@@ -32,6 +37,7 @@ CSV_COLUMNS = [
     "word", "target_ipa", "actual_ipa", "start_ms", "end_ms",
     "source_xml", "source_audio", "clip_file",
 ]
+
 
 
 def lname(tag):
@@ -122,9 +128,13 @@ def extract_zip_safely():
     print(f"Extracted transcripts to {TRANSCRIPTS_DIR}")
 
 
+
 def download_audio(context, filename):
     filename = Path(filename).name
     path = AUDIO_DIR / filename
+    temp_path = path.with_suffix(path.suffix + ".part")
+
+    # Reuse an existing valid WAV.
     if path.exists():
         try:
             with wave.open(str(path), "rb"):
@@ -133,27 +143,94 @@ def download_audio(context, filename):
             path.unlink()
 
     url = f"{AUDIO_BASE_URL}/{quote(filename)}?f=save"
-    response = context.request.get(url, timeout=180000)
-    if not response.ok:
-        print(f"Audio download failed for {filename}: HTTP {response.status}")
-        return None
 
-    data = response.body()
-    if not data.startswith(b"RIFF") or b"WAVE" not in data[:16]:
-        preview = data[:120].decode("utf-8", errors="replace")
-        print(f"{filename} was not returned as WAV. Response: {preview}")
-        return None
+    # Transfer the authenticated Playwright cookies to requests.
+    session = requests.Session()
 
-    path.write_bytes(data)
+    for cookie in context.cookies():
+        session.cookies.set(
+            cookie["name"],
+            cookie["value"],
+            domain=cookie.get("domain"),
+            path=cookie.get("path", "/")
+        )
+
     try:
-        with wave.open(str(path), "rb"):
-            pass
-    except (wave.Error, EOFError) as error:
-        print(f"Invalid WAV {filename}: {error}")
-        path.unlink(missing_ok=True)
+        with session.get(
+            url,
+            stream=True,
+            timeout=(30, 180)
+        ) as response:
+
+            if not response.ok:
+                print(
+                    f"Audio download failed for {filename}: "
+                    f"HTTP {response.status_code}"
+                )
+                return None
+
+            first_chunk = None
+
+            # Find the first non-empty chunk.
+            for chunk in response.iter_content(
+                chunk_size=1024 * 1024
+            ):
+                if chunk:
+                    first_chunk = chunk
+                    break
+
+            if first_chunk is None:
+                print(f"Empty audio response for {filename}")
+                return None
+
+            # Verify that the response is a WAV file.
+            if (
+                not first_chunk.startswith(b"RIFF")
+                or b"WAVE" not in first_chunk[:16]
+            ):
+                preview = first_chunk[:120].decode(
+                    "utf-8",
+                    errors="replace"
+                )
+                print(
+                    f"{filename} was not returned as WAV. "
+                    f"Response: {preview}"
+                )
+                return None
+
+            # Stream the audio to disk in chunks.
+            with temp_path.open("wb") as file:
+                file.write(first_chunk)
+
+                for chunk in response.iter_content(
+                    chunk_size=1024 * 1024
+                ):
+                    if chunk:
+                        file.write(chunk)
+
+        # Validate the completed WAV.
+        try:
+            with wave.open(str(temp_path), "rb"):
+                pass
+        except (wave.Error, EOFError) as error:
+            print(f"Invalid WAV {filename}: {error}")
+            temp_path.unlink(missing_ok=True)
+            return None
+
+        # Only move the completed file into the audio directory.
+        temp_path.replace(path)
+
+        print(f"Downloaded {filename}")
+        return path
+
+    except requests.RequestException as error:
+        print(f"Audio download failed for {filename}: {error}")
+        temp_path.unlink(missing_ok=True)
         return None
-    print(f"Downloaded {filename}")
-    return path
+
+    finally:
+        session.close()
+
 
 
 def crop_audio(audio_path, start_ms, end_ms, output_path):
@@ -217,10 +294,12 @@ def parse_xml(xml_path):
     return session_id, audio_name, records
 
 
+
 def build_dataset(context):
     xml_files = sorted(TRANSCRIPTS_DIR.glob("Preston/Phon/Preston/*.xml"))
     if not xml_files:
         xml_files = sorted(TRANSCRIPTS_DIR.glob("Phon/Preston/*.xml"))
+
     if not xml_files:
         raise FileNotFoundError(
             "No XML files found. Expected Preston/Phon/Preston/P##.xml "
@@ -228,10 +307,13 @@ def build_dataset(context):
         )
 
     print(f"Found {len(xml_files)} XML files.")
-    all_records = []
+
+    valid_records = []
+    discarded_records = []
 
     for xml_path in xml_files:
         print(f"\nProcessing {xml_path.name}...")
+
         try:
             session_id, audio_name, records = parse_xml(xml_path)
         except (ET.ParseError, OSError) as error:
@@ -239,33 +321,91 @@ def build_dataset(context):
             continue
 
         audio_path = download_audio(context, audio_name)
+
+        # Create a folder for this session's clips.
+        session_clip_dir = CLIPS_DIR / session_id
+        session_clip_dir.mkdir(parents=True, exist_ok=True)
+
         for record in records:
-            if audio_path is not None and record["start_ms"] != "":
-                clip_name = f'{session_id}_{record["utterance_id"]}.wav'
-                clip_path = CLIPS_DIR / clip_name
-                if clip_path.exists() or crop_audio(
-                    audio_path, record["start_ms"], record["end_ms"], clip_path
-                ):
-                    record["clip_file"] = str(clip_path.relative_to(OUTPUT_DIR))
-            all_records.append(record)
+            record["clip_file"] = ""
 
-        print(f"Added {len(records)} utterances from {session_id}.")
+            # Record the source audio path, even if downloading failed.
+            record["source_audio"] = str(
+                (AUDIO_DIR / audio_name).relative_to(OUTPUT_DIR)
+            )
 
+            # Cannot create a clip without source audio and timestamps.
+            if (
+                audio_path is None
+                or record["start_ms"] == ""
+                or record["end_ms"] == ""
+            ):
+                discarded_records.append(record)
+                continue
+
+            clip_name = f'{session_id}_{record["utterance_id"]}.wav'
+            clip_path = session_clip_dir / clip_name
+
+            # Reuse an existing clip, or create it.
+            if not clip_path.exists():
+                created = crop_audio(
+                    audio_path,
+                    record["start_ms"],
+                    record["end_ms"],
+                    clip_path
+                )
+
+                if not created:
+                    discarded_records.append(record)
+                    continue
+
+            # Keep the clip path in BOTH CSVs.
+            record["clip_file"] = str(
+                clip_path.relative_to(OUTPUT_DIR)
+            )
+
+            # Only classify the clip; never delete it.
+            if contains_speech(clip_path):
+                valid_records.append(record)
+            else:
+                print(f"No speech detected: {record['clip_file']}")
+                discarded_records.append(record)
+
+        print(f"Processed {len(records)} utterances from {session_id}.")
+
+    # Write clips that passed the speech check.
     with CSV_PATH.open("w", newline="", encoding="utf-8-sig") as file:
         writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
         writer.writeheader()
-        writer.writerows(all_records)
+        writer.writerows(valid_records)
+
+    # Write clips that failed the speech check or could not be created.
+    with DISCARDED_CSV_PATH.open(
+        "w", newline="", encoding="utf-8-sig"
+    ) as file:
+        writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
+        writer.writeheader()
+        writer.writerows(discarded_records)
 
     print("\nPreston extraction finished.")
     print(f"Sessions: {len(xml_files)}")
-    print(f"Utterances: {len(all_records)}")
-    print(f"Clips: {sum(bool(r['clip_file']) for r in all_records)}")
-    print(f"CSV: {CSV_PATH}")
+    print(f"Valid utterances: {len(valid_records)}")
+    print(f"Discarded utterances: {len(discarded_records)}")
+    print(f"Clips retained: {sum(bool(r['clip_file']) for r in valid_records + discarded_records)}")
+    print(f"Dataset CSV: {CSV_PATH}")
+    print(f"Discarded CSV: {DISCARDED_CSV_PATH}")
+
+    return valid_records
+
 
 
 def main():
     if not AUTH_STATE.exists():
         authenticate()
+
+    # start w/ fresh clips directory every run
+    if CLIPS_DIR.exists():
+        shutil.rmtree(CLIPS_DIR)
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)

@@ -48,41 +48,73 @@ def run_dataset(name, function):
     return name
 
 
+
 def compile_datasets(selected_corpora):
     datasets = []
+    discarded_datasets = []
 
     for source_name, config in selected_corpora.items():
         folder = config["folder"]
-        csv_path = Path(folder) / "dataset.csv"
 
-        df = pd.read_csv(csv_path)
+        for filename, destination in [
+            ("dataset.csv", datasets),
+            ("discarded.csv", discarded_datasets),
+        ]:
+            csv_path = Path(folder) / filename
 
-        df["data_source"] = source_name
+            if not csv_path.exists():
+                print(f"Skipping missing file: {csv_path}")
+                continue
 
-        for column in PATH_COLUMNS:
-            if column in df.columns:
-                df[column] = df[column].apply(
-                    lambda x: (
-                        f"{folder}/{str(x).replace(chr(92), '/').lstrip('/')}"
-                        if pd.notna(x) and str(x).strip()
-                        else x
+            df = pd.read_csv(csv_path)
+
+            df["data_source"] = source_name
+
+            for column in PATH_COLUMNS:
+                if column in df.columns:
+                    df[column] = df[column].apply(
+                        lambda x: (
+                            f"{folder}/{str(x).replace(chr(92), '/').lstrip('/')}"
+                            if pd.notna(x) and str(x).strip()
+                            else x
+                        )
                     )
-                )
 
-        datasets.append(df)
+            destination.append(df)
 
-    combined = pd.concat(datasets, ignore_index=True)
+    # Compile valid datasets
+    if datasets:
+        combined = pd.concat(datasets, ignore_index=True)
 
-    output = (
-        "combined_dataset_all_transcript.csv"
-        if len(selected_corpora) < len(CORPORA)
-        else "combined_dataset.csv"
-    )
+        output = (
+            "combined_dataset_all_transcript.csv"
+            if len(selected_corpora) < len(CORPORA)
+            else "combined_dataset.csv"
+        )
 
-    combined.to_csv(output, index=False)
+        combined.to_csv(output, index=False)
 
-    print(f"\nCombined {len(combined)} utterances.")
-    print(f"Saved to {output}")
+        print(f"\nCombined {len(combined)} valid utterances.")
+        print(f"Saved to {output}")
+
+    # Compile discarded datasets
+    if discarded_datasets:
+        combined_discarded = pd.concat(
+            discarded_datasets,
+            ignore_index=True
+        )
+
+        discarded_output = (
+            "combined_discarded_dataset_all_transcript.csv"
+            if len(selected_corpora) < len(CORPORA)
+            else "combined_discarded_dataset.csv"
+        )
+
+        combined_discarded.to_csv(discarded_output, index=False)
+
+        print(f"\nCombined {len(combined_discarded)} discarded utterances.")
+        print(f"Saved to {discarded_output}")
+
 
 
 def main():

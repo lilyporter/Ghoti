@@ -1,11 +1,13 @@
 import csv
 import zipfile
 import wave
+import shutil
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import sync_playwright
 from auth.talkbank_auth import authenticate
+from util.talkbank_parse_utilities import contains_speech
 
 
 # ============================================================
@@ -22,6 +24,7 @@ CLIPS_DIR = BASE_DIR / "clips"
 
 ZIP_PATH = BASE_DIR / "Penney.zip"
 CSV_PATH = BASE_DIR / "dataset.csv"
+DISCARDED_CSV_PATH = BASE_DIR / "discarded.csv"
 
 TRANSCRIPT_URL = (
     "https://talkbank.org/data/phon/Eng-NA/Penney?f=zip"
@@ -42,6 +45,9 @@ AUTH_FILE = SCRIPT_DIR / "auth/talkbank_auth.json"
 def setup_directories():
     """Create the required directories if they do not exist."""
 
+    # start w/ fresh clips directory every run
+    if CLIPS_DIR.exists():
+        shutil.rmtree(CLIPS_DIR)
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     TRANSCRIPT_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
@@ -535,12 +541,12 @@ def crop_audio(audio_path, start_ms, end_ms, output_path):
 # BUILD DATASET
 # ============================================================
 
+
 def build_dataset():
     print("\n--- Building dataset ---")
 
     # Only process XML files in the PictureNaming directory.
-    phon_dir = TRANSCRIPT_DIR / "Phon" / "PictureNaming"
-
+    phon_dir = TRANSCRIPT_DIR / "Phon/PictureNaming"
     xml_files = sorted(phon_dir.glob("*.xml"))
 
     if not xml_files:
@@ -552,7 +558,6 @@ def build_dataset():
     all_records = []
 
     for xml_path in xml_files:
-
         try:
             records = parse_xml_file(xml_path)
             all_records.extend(records)
@@ -561,6 +566,10 @@ def build_dataset():
             print("XML parsing failed:", xml_path.name, error)
 
     print(f"\nExtracted {len(all_records)} word records.")
+
+    # Separate valid and discarded records.
+    valid_records = []
+    discarded_records = []
 
     # --------------------------------------------------------
     # Match audio files and crop individual utterances.
@@ -579,9 +588,17 @@ def build_dataset():
 
             record["source_audio"] = ""
             record["clip_file"] = ""
+
+            discarded_records.append(record)
             continue
 
-        record["source_audio"] = str(audio_path.relative_to(BASE_DIR))
+        record["source_audio"] = str(
+            audio_path.relative_to(BASE_DIR)
+        )
+
+        # Create a session-specific directory.
+        session_clip_dir = CLIPS_DIR / record["session_id"]
+        session_clip_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a unique filename for each clip.
         clip_filename = (
@@ -589,32 +606,48 @@ def build_dataset():
             f'{record["utterance_id"]}.wav'
         )
 
-        clip_path = CLIPS_DIR / clip_filename
+        clip_path = session_clip_dir / clip_filename
 
-        if clip_path.exists():
-            record["clip_file"] = str(clip_path.relative_to(BASE_DIR))
-            continue
-
-        success = crop_audio(
-            audio_path,
-            record["start_ms"],
-            record["end_ms"],
-            clip_path
+        # Store the relative path in the CSV.
+        record["clip_file"] = str(
+            clip_path.relative_to(BASE_DIR)
         )
 
-        if success:
-            record["clip_file"] = clip_filename
+        # Crop only if the clip does not already exist.
+        if not clip_path.exists():
 
-        else:
-            record["clip_file"] = ""
-            print(
-                "Could not create clip for:",
-                record["session_id"],
-                record["utterance_id"]
+            success = crop_audio(
+                audio_path,
+                record["start_ms"],
+                record["end_ms"],
+                clip_path
             )
 
+            if not success:
+                record["clip_file"] = ""
+
+                print(
+                    "Could not create clip for:",
+                    record["session_id"],
+                    record["utterance_id"]
+                )
+
+                discarded_records.append(record)
+                continue
+
+        # Check whether the individual clip contains speech.
+        # Keep the WAV file even if it fails this check.
+        if contains_speech(clip_path):
+
+            valid_records.append(record)
+
+        else:
+
+            print(f"Discarded: {record['clip_file']}")
+            discarded_records.append(record)
+
     # --------------------------------------------------------
-    # Write CSV.
+    # CSV columns.
     # --------------------------------------------------------
 
     columns = [
@@ -632,11 +665,15 @@ def build_dataset():
         "clip_file"
     ]
 
+    # --------------------------------------------------------
+    # Write valid records to dataset.csv.
+    # --------------------------------------------------------
+
     with open(
         CSV_PATH,
         "w",
         newline="",
-        encoding="utf-8"
+        encoding="utf-8-sig"
     ) as csv_file:
 
         writer = csv.DictWriter(
@@ -646,12 +683,43 @@ def build_dataset():
         )
 
         writer.writeheader()
-        writer.writerows(all_records)
+        writer.writerows(valid_records)
 
-    print("\nDataset creation complete.")
-    print("CSV saved to:", CSV_PATH.resolve())
-    print("Audio directory:", AUDIO_DIR.resolve())
-    print("Clips directory:", CLIPS_DIR.resolve())
+    # --------------------------------------------------------
+    # Write discarded records to discarded.csv.
+    # --------------------------------------------------------
+
+    with open(
+        DISCARDED_CSV_PATH,
+        "w",
+        newline="",
+        encoding="utf-8-sig"
+    ) as csv_file:
+
+        writer = csv.DictWriter(
+            csv_file,
+            fieldnames=columns,
+            extrasaction="ignore"
+        )
+
+        writer.writeheader()
+        writer.writerows(discarded_records)
+
+    # --------------------------------------------------------
+    # Summary.
+    # --------------------------------------------------------
+
+    print("\n========== DATASET SUMMARY ==========")
+    print(f"Total extracted records: {len(all_records)}")
+    print(f"Valid speech clips: {len(valid_records)}")
+    print(f"Discarded records: {len(discarded_records)}")
+    print(f"Dataset saved to: {CSV_PATH.resolve()}")
+    print(f"Discarded records saved to: {DISCARDED_CSV_PATH.resolve()}")
+    print(f"Clips directory: {CLIPS_DIR.resolve()}")
+    print("=====================================")
+
+    return valid_records
+
 
 
 # ============================================================

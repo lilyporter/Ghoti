@@ -1,16 +1,17 @@
-
 import csv
 import io
 import re
 import wave
 import zipfile
 import requests
+import shutil
 from pathlib import Path
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import sync_playwright
 from auth.talkbank_auth import authenticate
+from util.talkbank_parse_utilities import contains_speech
 
 
 # ============================================================
@@ -26,6 +27,7 @@ CLIPS_DIR = BASE_DIR / "clips"
 
 ZIP_PATH = BASE_DIR / "Cummings.zip"
 CSV_PATH = BASE_DIR / "dataset.csv"
+DISCARDED_CSV_PATH = BASE_DIR / "discarded.csv"
 
 AUTH_FILE = SCRIPT_DIR / "auth" / "talkbank_auth.json"
 
@@ -52,16 +54,60 @@ CSV_COLUMNS = [
     "clip_file",
 ]
 
-
 # ============================================================
 # DIRECTORY SETUP
 # ============================================================
 
 def setup_directories():
+    # start w/ fresh clips directory every run
+    if CLIPS_DIR.exists():
+        shutil.rmtree(CLIPS_DIR)
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+
+def organize_existing_clips():
+    """
+    Move clips from the previous flat clips directory into
+    clips/<session_id>/, using the existing CSV to identify sessions.
+    """
+    if not CSV_PATH.exists():
+        return
+
+    moved = 0
+
+    with CSV_PATH.open("r", newline="", encoding="utf-8-sig") as file:
+        for record in csv.DictReader(file):
+            session_id = (record.get("session_id") or "").strip()
+            clip_file = (record.get("clip_file") or "").strip()
+
+            if not session_id or not clip_file:
+                continue
+
+            old_path = (BASE_DIR / clip_file).resolve()
+
+            # Only migrate files directly inside the old flat clips folder.
+            if old_path.parent != CLIPS_DIR.resolve() or not old_path.is_file():
+                continue
+
+            session_dir = CLIPS_DIR / session_id
+            session_dir.mkdir(parents=True, exist_ok=True)
+            new_path = session_dir / old_path.name
+
+            if new_path.exists():
+                if valid_wav(new_path):
+                    old_path.unlink()
+                    continue
+                new_path.unlink()
+
+            shutil.move(str(old_path), str(new_path))
+            moved += 1
+
+    if moved:
+        print(f"Organized {moved} existing clips into session folders.")
 
 
 # ============================================================
@@ -555,6 +601,10 @@ def crop_audio(audio_path, start_ms, end_ms, output_path):
             output.setparams(params)
             output.writeframes(frames)
 
+        if not contains_speech(output_path):
+           #print(output_path, end="\n")
+           print()
+
         return True
 
     except (
@@ -605,31 +655,22 @@ def is_valid_xml_age(root):
 # BUILD DATASET
 # ============================================================
 
+
 def build_dataset(context):
     print("\n--- Building Cummings dataset ---")
 
-    # Find XML files recursively.
-    all_xml_files = sorted(
-        TRANSCRIPTS_DIR.rglob("*.xml")
-    )
+    all_xml_files = sorted(TRANSCRIPTS_DIR.rglob("*.xml"))
 
     # Only retain age-coded XML files in the target range.
     xml_files = [
         path for path in all_xml_files
         if is_target_age(path.name)
-    ]
-
-    # Restrict discovery to the expected PD## directories.
-    xml_files = [
-        path for path in xml_files
-        if re.fullmatch(r"PD\d+", path.parent.name)
+        and re.fullmatch(r"PD\d+", path.parent.name)
     ]
 
     if not xml_files:
         raise FileNotFoundError(
-            "No eligible Cummings XML files found. "
-            "Expected files such as "
-            "Cummings/Phon/PD##/060921.xml."
+            "No eligible Cummings XML files found."
         )
 
     xml_files.sort(
@@ -642,14 +683,12 @@ def build_dataset(context):
     print("Total XML files found:", len(all_xml_files))
     print("Eligible age 4-6 XML files:", len(xml_files))
 
-    # Count unique participant age codes.
-    age_codes = sorted({
-        path.stem for path in xml_files
-    })
+    age_codes = sorted({path.stem for path in xml_files})
 
     print("Unique age-coded filenames:", len(age_codes))
 
-    all_records = []
+    valid_records = []
+    discarded_records = []
     downloaded = 0
     failed = 0
 
@@ -666,15 +705,17 @@ def build_dataset(context):
             root = tree.getroot()
 
             if not is_valid_xml_age(root):
-                print(f"Skipping {xml_path.name}: participant outside age range 4-6")
+                print(
+                    f"Skipping {xml_path.name}: "
+                    "participant outside age range 4-6"
+                )
                 continue
+
             session_id, audio_name, records = parse_xml(xml_path)
 
         except (ET.ParseError, OSError) as error:
             print("Skipping XML:", xml_path.name, error)
             continue
-
-
 
         audio_path = download_audio(
             context,
@@ -689,35 +730,61 @@ def build_dataset(context):
             failed += 1
 
         for record in records:
+            record["clip_file"] = ""
+
+            if audio_path is None:
+                discarded_records.append(record)
+                continue
+
             if (
-                audio_path is not None
-                and record["start_ms"] != ""
-                and record["end_ms"] != ""
+                record["start_ms"] == ""
+                or record["end_ms"] == ""
             ):
-                # utterance_id already includes the session prefix.
-                clip_name = f'{session_id}_{record["utterance_id"]}.wav'
+                discarded_records.append(record)
+                continue
 
-                clip_path = CLIPS_DIR / clip_name
+            # Clips are stored in session-specific folders.
+            clip_name = (
+                f'{session_id}_{record["utterance_id"]}.wav'
+            )
 
-                if clip_path.exists() and valid_wav(clip_path):
-                    record["clip_file"] = str(clip_path.relative_to(BASE_DIR))
+            clip_path = (
+                CLIPS_DIR / session_id / clip_name
+            )
 
-                elif crop_audio(
+            # Create the session folder.
+            clip_path.parent.mkdir(parents=True, exist_ok=True)
+
+            # Generate the clip from the source audio.
+            if not crop_audio(
                     audio_path,
                     record["start_ms"],
                     record["end_ms"],
                     clip_path
-                ):
-                    record["clip_file"] = str(clip_path.relative_to(BASE_DIR))
+            ):
+                discarded_records.append(record)
+                continue
 
-            all_records.append(record)
+            # Store the relative path in the CSV.
+            record["clip_file"] = str(
+                clip_path.relative_to(BASE_DIR)
+            )
+
+            # Classify the clip without deleting it.
+            if contains_speech(clip_path):
+                valid_records.append(record)
+            else:
+                print(
+                    f"No speech detected: {record['clip_file']}"
+                )
+                discarded_records.append(record)
 
         print(
-            f"Added {len(records)} utterances "
+            f"Processed {len(records)} utterances "
             f"from {session_id}."
         )
 
-    # Write CSV.
+    # Write valid records.
     with CSV_PATH.open(
         "w",
         newline="",
@@ -727,21 +794,41 @@ def build_dataset(context):
             file,
             fieldnames=CSV_COLUMNS
         )
-
         writer.writeheader()
-        writer.writerows(all_records)
+        writer.writerows(valid_records)
+
+    # Write discarded records.
+    with DISCARDED_CSV_PATH.open(
+        "w",
+        newline="",
+        encoding="utf-8-sig"
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=CSV_COLUMNS
+        )
+        writer.writeheader()
+        writer.writerows(discarded_records)
 
     print("\n--- Cummings extraction summary ---")
     print("Eligible XML files:", len(xml_files))
     print("Unique age-coded filenames:", len(age_codes))
     print("Audio downloaded or already present:", downloaded)
     print("Audio failures:", failed)
-    print("Total utterances:", len(all_records))
+    print("Valid utterances:", len(valid_records))
+    print("Discarded utterances:", len(discarded_records))
     print(
-        "Clips created/reused:",
-        sum(bool(record["clip_file"]) for record in all_records)
+        "Clips retained:",
+        sum(
+            bool(record["clip_file"])
+            for record in valid_records + discarded_records
+        )
     )
-    print("CSV:", CSV_PATH)
+    print("Dataset CSV:", CSV_PATH)
+    print("Discarded CSV:", DISCARDED_CSV_PATH)
+
+    return valid_records
+
 
 
 # ============================================================
@@ -749,7 +836,9 @@ def build_dataset(context):
 # ============================================================
 
 def main():
+
     setup_directories()
+    organize_existing_clips()
 
     if not AUTH_FILE.exists():
         authenticate()

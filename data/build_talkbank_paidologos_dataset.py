@@ -2,6 +2,7 @@ import csv
 import re
 import zipfile
 import wave
+import shutil
 from datetime import date
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -9,6 +10,7 @@ import eng_to_ipa as ipa
 
 from playwright.sync_api import sync_playwright
 from auth.talkbank_auth import authenticate
+from util.talkbank_parse_utilities import contains_speech
 
 
 # ============================================================
@@ -25,6 +27,7 @@ CLIPS_DIR = BASE_DIR / "clips"
 
 ZIP_PATH = BASE_DIR / "PaidoEnglish.zip"
 CSV_PATH = BASE_DIR / "dataset.csv"
+DISCARDED_CSV_PATH = BASE_DIR / "discarded.csv"
 
 # This is the link containing the transcript zip file
 TRANSCRIPT_URL = (
@@ -42,13 +45,16 @@ AUTH_FILE = SCRIPT_DIR / "auth/talkbank_auth.json"
 
 AGES = ["4a","4b","5a","5b"]
 
+
 # ============================================================
 # DIRECTORY SETUP
 # ============================================================
 
 def setup_directories():
     """Create the required directories if they do not exist."""
-
+    # start w/ fresh clips directory every run
+    if CLIPS_DIR.exists():
+        shutil.rmtree(CLIPS_DIR)
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     TRANSCRIPT_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
@@ -376,8 +382,9 @@ def parse_xml_file(xml_path):
         # Construct filenames.
         source_audio = f"{session_id}.wav"
         source_audio_full_path = AUDIO_DIR/ source_audio
+        # Store each session's clips in its own subdirectory.
         clip_file = f"{session_id}_{utterance_id}.wav"
-        clip_file_full_path = CLIPS_DIR / clip_file
+        clip_file_full_path = CLIPS_DIR / session_id / clip_file
 
         records.append({
             "session_id": session_id,
@@ -412,10 +419,15 @@ DATASET_COLUMNS = [
 ]
 
 
+
 def create_utterance_clip(record):
     """
     Crops one utterance from its original WAV file using
     the start_ms and end_ms timestamps.
+
+    Returns:
+        True if a valid speech clip was created.
+        False if the clip could not be created or contains no speech.
     """
 
     audio_path = BASE_DIR / record["source_audio"]
@@ -439,6 +451,8 @@ def create_utterance_clip(record):
 
     output_path = BASE_DIR / record["clip_file"]
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
     try:
         with wave.open(str(audio_path), "rb") as source:
             frame_rate = source.getframerate()
@@ -447,7 +461,6 @@ def create_utterance_clip(record):
             start_frame = int(start_ms * frame_rate / 1000)
             end_frame = int(end_ms * frame_rate / 1000)
 
-            # Keep timestamps within the audio file.
             start_frame = max(0, min(start_frame, total_frames))
             end_frame = max(0, min(end_frame, total_frames))
 
@@ -462,6 +475,11 @@ def create_utterance_clip(record):
                 clip.setparams(source.getparams())
                 clip.writeframes(frames)
 
+        # Discard clips that do not contain speech.
+        if not contains_speech(output_path):
+            print(f"Discarded: {record['clip_file']}")
+            return False
+
         return True
 
     except wave.Error as error:
@@ -469,13 +487,16 @@ def create_utterance_clip(record):
         return False
 
 
+
+
 def build_dataset():
     """
     Parses all XML files, creates utterance clips,
-    and exports the dataset to CSV.
+    and separates valid and discarded records into CSV files.
     """
 
     records = []
+    discarded_records = []
 
     # Process every age group.
     for age_group in AGES:
@@ -503,16 +524,19 @@ def build_dataset():
     print(f"\nTotal XML utterances parsed: {len(records)}")
 
     # Create utterance-level audio clips.
+    valid_records = []
     successful_clips = 0
 
     for record in records:
-        if create_utterance_clip(record):
-            successful_clips += 1
-        else:
-            # Don't reference a clip that wasn't created.
-            record["clip_file"] = ""
 
-    # Export CSV.
+        if create_utterance_clip(record):
+            valid_records.append(record)
+            successful_clips += 1
+
+        else:
+            discarded_records.append(record)
+
+    # Export valid records to dataset.csv.
     with open(CSV_PATH, "w", newline="", encoding="utf-8-sig") as csv_file:
         writer = csv.DictWriter(
             csv_file,
@@ -520,14 +544,27 @@ def build_dataset():
         )
 
         writer.writeheader()
-        writer.writerows(records)
+        writer.writerows(valid_records)
+
+    # Export discarded records to discarded.csv.
+    with open(DISCARDED_CSV_PATH, "w", newline="", encoding="utf-8-sig") as csv_file:
+        writer = csv.DictWriter(
+            csv_file,
+            fieldnames=DATASET_COLUMNS
+        )
+
+        writer.writeheader()
+        writer.writerows(discarded_records)
 
     print("\nDataset generation complete.")
-    print(f"Total utterances: {len(records)}")
-    print(f"Successful clips: {successful_clips}")
-    print(f"CSV saved to: {CSV_PATH}")
+    print(f"Total XML utterances: {len(records)}")
+    print(f"Valid speech clips: {successful_clips}")
+    print(f"Discarded records: {len(discarded_records)}")
+    print(f"Dataset saved to: {CSV_PATH}")
+    print(f"Discarded records saved to: {DISCARDED_CSV_PATH}")
 
-    return records
+    return valid_records
+
 
 
 def validate_dataset(records):
@@ -548,7 +585,7 @@ def validate_dataset(records):
 
         if not record["clip_file"]:
             missing_clips += 1
-        elif not (CLIPS_DIR / record["clip_file"]).exists():
+        elif not (BASE_DIR / record["clip_file"]).exists():
             missing_clips += 1
 
         if not record["actual_ipa"]:
