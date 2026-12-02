@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from .babar import BabarRecognizer
+from .fine_tuned_pasketti import FineTunedPaskettiRecognizer
 from .pasketti import PaskettiRecognizer
 from .recognition import PhonemeRecognizer
 
@@ -11,6 +12,7 @@ from .recognition import PhonemeRecognizer
 MODEL_DIRECTORIES = {
     "pasketti": Path("models/pasketti-phonetic"),
     "babar": Path("models/babar"),
+    "fine_tuned_pasketti": Path("models/fine_tuned_pasketti"),
 }
 
 
@@ -27,4 +29,6 @@ def create_recognizer(
         if device != "cpu":
             raise ValueError("BabAR uses the CPU device.")
         return BabarRecognizer(directory)
+    if model == "fine_tuned_pasketti":
+        return FineTunedPaskettiRecognizer(directory, device=device)
     return PaskettiRecognizer(directory, device=device)
