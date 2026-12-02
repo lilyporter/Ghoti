@@ -1,0 +1,15 @@
+=== Pasketti model evaluation ===
+Rows read                     : 4825
+  assessed                    : 4798
+  unassessable_model          : 14
+  ambiguous_reference         : 12
+  invalid_audio               : 1
+Poor-audio clips excluded     : 77
+Assessed clips (eligible)     : 4731/4748
+Scored clips                  : 4731
+Corpus phone error rate       : 18.82%
+Mean clip error rate          : 16.98%
+Exact phone-seq match         : 61.19%
+Tie-bar splits (token -> phones : count)
+  t͡ʃ -> t|ʃ : 462
+  d͡ʒ -> d|ʒ : 11

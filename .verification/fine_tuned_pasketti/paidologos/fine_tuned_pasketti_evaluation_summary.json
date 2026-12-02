@@ -1,0 +1,14 @@
+{
+  "total_rows": 4825,
+  "counts": {
+    "assessed": 4798,
+    "unassessable_model": 14,
+    "ambiguous_reference": 12,
+    "invalid_audio": 1
+  },
+  "mean_clip_phone_error_rate": 0.17368372734671192,
+  "phone_error_rate": 0.18544135429262396,
+  "overall_phone_accuracy": 0.8263162726532881,
+  "token_level_accuracy": 0.814558645707376,
+  "exact_match_rate": 0.5339724885368904
+}
