@@ -1,0 +1,15 @@
+{
+  "model": "babar",
+  "total_rows": 4825,
+  "counts": {
+    "assessed": 4742,
+    "unassessable_model": 70,
+    "ambiguous_reference": 12,
+    "invalid_audio": 1
+  },
+  "mean_clip_phone_error_rate": 0.49149093209616196,
+  "phone_error_rate": 0.4980687429716912,
+  "overall_phone_accuracy": 0.508509067903838,
+  "token_level_accuracy": 0.5019312570283088,
+  "exact_match_rate": 0.13243357233234923
+}
