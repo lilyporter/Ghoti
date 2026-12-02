@@ -1,0 +1,11 @@
+=== Pasketti model evaluation ===
+Rows read                     : 311
+  assessed                    : 300
+  invalid_audio               : 9
+  unassessable_model          : 2
+Poor-audio clips excluded     : 0
+Assessed clips (eligible)     : 300/311
+Scored clips                  : 300
+Corpus phone error rate       : 44.93%
+Mean clip error rate          : 45.94%
+Exact phone-seq match         : 25.67%
