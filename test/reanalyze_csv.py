@@ -1,4 +1,4 @@
-
+# Rescore existing predictions using normalized consonants without rerunning inference.
 import csv
 import re
 import sys
@@ -20,6 +20,13 @@ OUTPUT_COLUMNS = COLUMNS + [
     "stripped_pred_phones",
     "accuracy",
     "phone_error_rate"
+]
+
+UPSTREAM_DIAGNOSTIC_COLUMNS = [
+    "decoded_ipa",
+    "exclusion_reason",
+    "model_version",
+    "inference_time_ms",
 ]
 
 TIE_BARS = {"\u0361", "\u035c"}
@@ -317,6 +324,7 @@ def normalize_phones(phones, log=None):
     - Remove ignored phones
     """
 
+    # Filter vowels before splitting tied tokens, while the original token is still intact.
     phones = split_tie_bars(
         remove_vowels(phones),
         log
@@ -366,6 +374,8 @@ def extract_columns(
                 f"Input CSV is missing columns: {missing}"
             )
 
+        # Carry through raw decode diagnostics when the input evaluator provides them.
+        diagnostic_columns = [c for c in UPSTREAM_DIAGNOSTIC_COLUMNS if c in reader.fieldnames]
         split_counts = Counter()
 
         with open(
@@ -377,7 +387,7 @@ def extract_columns(
 
             writer = csv.DictWriter(
                 outfile,
-                fieldnames=OUTPUT_COLUMNS,
+                fieldnames=OUTPUT_COLUMNS + diagnostic_columns,
                 extrasaction="ignore"
             )
 
@@ -403,6 +413,7 @@ def extract_columns(
                 # Normalize reference phones
                 # -------------------------------------------------------
 
+                # Rebuild the reference from actual IPA because the input may already be normalized.
                 row["ref_phones"] = normalize_phones(
                     strip_ref_phones(
                         ipa_to_phones(row["actual_ipa"])
@@ -426,6 +437,7 @@ def extract_columns(
                 # Calculate individual clip scores
                 # -------------------------------------------------------
 
+                # Keep per-clip scores for flagged audio so those clips remain reviewable.
                 if row["status"] == "assessed":
 
                     ref = split_phones(row["ref_phones"])
@@ -542,13 +554,14 @@ def evaluate(
     """
 
     status_counts = Counter()
-    audio_quality_counts = Counter()
+    poor_audio_status_counts = Counter()
 
-    total_errors = 0
+    substitutions = deletions = insertions = 0
     total_ref = 0
 
     clip_rates = []
     exact = 0
+    scored_empty_predictions = 0
 
     with open(path, newline="", encoding="utf-8") as f:
 
@@ -556,17 +569,8 @@ def evaluate(
 
             status_counts[row["status"]] += 1
 
-            audio_quality = (
-                row.get("audio_quality", "ok") or "ok"
-            )
-
-            audio_quality_counts[audio_quality] += 1
-
-            # -------------------------------------------------------
-            # EXCLUDE POOR AUDIO FROM AGGREGATE ANALYSIS
-            # -------------------------------------------------------
-
-            if audio_quality == "poor_audio":
+            if row.get("audio_quality") == "poor_audio":
+                poor_audio_status_counts[row["status"]] += 1
                 continue
 
             if row["status"] != "assessed":
@@ -582,17 +586,14 @@ def evaluate(
                 continue
 
             S, D, I = edit_ops(ref, hyp)
-
-            errors = S + D + I
-
-            total_errors += errors
+            # Corpus PER pools edits and reference phones. Mean clip PER weights clips equally.
+            substitutions += S
+            deletions += D
+            insertions += I
             total_ref += len(ref)
-
-            clip_rates.append(
-                errors / len(ref)
-            )
-
+            clip_rates.append((S + D + I) / len(ref))
             exact += ref == hyp
+            scored_empty_predictions += not hyp
 
     # -----------------------------------------------------------
     # Summary
@@ -600,33 +601,14 @@ def evaluate(
 
     rows_read = sum(status_counts.values())
 
-    poor_audio_count = audio_quality_counts["poor_audio"]
-
-    assessed = status_counts["assessed"]
-
+    poor_audio_count = sum(poor_audio_status_counts.values())
     scored = len(clip_rates)
-
-    eligible_assessed = assessed - sum(
-        1 for _ in []
-    )
-
-    # Count assessed poor-audio clips separately.
-    assessed_poor_audio = 0
-
-    with open(path, newline="", encoding="utf-8") as f:
-
-        for row in csv.DictReader(f):
-
-            if (
-                row["status"] == "assessed"
-                and row.get("audio_quality", "ok") == "poor_audio"
-            ):
-                assessed_poor_audio += 1
-
-    eligible_assessed = assessed - assessed_poor_audio
+    eligible_assessed = status_counts["assessed"] - poor_audio_status_counts["assessed"]
+    total_errors = substitutions + deletions + insertions
 
     lines = [
         f"=== {title} ===",
+        f"{'Scoring scope':<30}: normalized consonants, excluding vowels",
         f"{'Rows read':<30}: {rows_read}"
     ]
 
@@ -639,6 +621,8 @@ def evaluate(
     lines.append(
         f"{'Poor-audio clips excluded':<30}: {poor_audio_count}"
     )
+    for status, count in poor_audio_status_counts.most_common():
+        lines.append(f"  {status:<28}: {count}")
 
     lines.append(
         f"{'Assessed clips (eligible)':<30}: "
@@ -648,6 +632,14 @@ def evaluate(
     lines.append(
         f"{'Scored clips':<30}: {scored}"
     )
+    lines.extend([
+        f"{'Assessed with empty reference':<30}: {eligible_assessed - scored}",
+        f"{'Scored with empty prediction':<30}: {scored_empty_predictions}",
+        f"{'Scored reference phones':<30}: {total_ref}",
+        f"{'Substitutions':<30}: {substitutions}",
+        f"{'Deletions':<30}: {deletions}",
+        f"{'Insertions':<30}: {insertions}",
+    ])
 
     # -----------------------------------------------------------
     # Aggregate metrics
@@ -683,7 +675,7 @@ def evaluate(
     if split_counts:
 
         lines.append(
-            "Tie-bar splits (token -> phones : count)"
+            "Tie-bar splits across all rows, reference and prediction (token -> phones : count)"
         )
 
         for tok, count in split_counts.most_common():
@@ -738,6 +730,8 @@ if __name__ == "__main__":
         if len(sys.argv) == 5
         else None
     )
+    if poor_audio_file is None:
+        print("No poor-audio list supplied. No clips will be flagged for poor audio.", file=sys.stderr)
 
     split_counts = extract_columns(
         input_file,

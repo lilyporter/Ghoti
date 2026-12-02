@@ -59,6 +59,7 @@ def to_base_phones(text: str) -> list[str]:
             else:
                 phones.append(symbol)
             adjacent, tied = True, False
+        # Ignored marks preserve adjacency. Punctuation and whitespace break it.
         elif category[0] != "M" and category != "Lm":
             adjacent, tied = False, False
     return phones
@@ -119,6 +120,10 @@ class ClipResult:
     ref_phones: list[str] = field(default_factory=list)
     pred_phones: list[str] = field(default_factory=list)
     edits: Optional[int] = None
+    decoded_ipa: str = ""
+    exclusion_reason: str = ""
+    model_version: str = ""
+    inference_time_ms: Optional[float] = None
 
     @property
     def phone_error_rate(self) -> Optional[float]:
@@ -148,11 +153,17 @@ class EvaluationReport:
         return sum(rates) / len(rates) if rates else None
 
     @property
+    def scored_reference_phones(self) -> int:
+        return sum(len(r.ref_phones) for r in self.assessed)
+
+    @property
+    def total_edits(self) -> int:
+        return sum(r.edits for r in self.assessed)
+
+    @property
     def phone_error_rate(self) -> Optional[float]:
-        assessed = self.assessed
-        if not assessed:
-            return None
-        return sum(r.edits for r in assessed) / sum(len(r.ref_phones) for r in assessed)
+        reference_phones = self.scored_reference_phones
+        return self.total_edits / reference_phones if reference_phones else None
 
     @property
     def exact_match_rate(self) -> Optional[float]:
@@ -203,6 +214,7 @@ def run_evaluation(
     if max_clips is not None:
         if max_clips < 1:
             raise ValueError("--max-clips must be at least 1.")
+        # Keep input order so repeated smoke tests use the same prefix of the export.
         rows = rows[:max_clips]
 
     clips_dir = clips_dir.resolve(strict=True)
@@ -226,16 +238,19 @@ def run_evaluation(
         # Paidologos uses angle markers for transcripts with alternatives.
         if "<" in actual_ipa or ">" in actual_ipa:
             result.status = "ambiguous_reference"
+            result.exclusion_reason = "Reference contains alternative-transcription markers."
             continue
         ref_phones = to_base_phones(actual_ipa)
         result.ref_phones = ref_phones
         if not ref_phones:
-            result.status = "no_reference"  # nothing to grade against
+            result.status = "no_reference"
+            result.exclusion_reason = "Reference contains no scorable base phones."
             continue
 
         audio_path = resolve_clip(clips_dir, clip_file)
         if audio_path is None:
             result.status = "missing_audio"
+            result.exclusion_reason = "Clip file is absent or does not resolve inside the clips directory."
             continue
 
         label = f"[{index}/{report.total_rows}] {audio_path.name}"
@@ -245,9 +260,11 @@ def run_evaluation(
             audio = load_audio(audio_path)
         except (OSError, RuntimeError, ValueError) as exc:
             result.status = "invalid_audio"
+            result.exclusion_reason = f"Audio loading failed: {exc}"
             _progress(f"{label} finished in {perf_counter() - started:.2f}s, invalid audio: {exc}")
             continue
 
+        # Delay checkpoint loading until a row has a usable reference and audio.
         if recognizer is None:
             _progress(f"Loading fine-tuned Pasketti model on {device}")
             model_started = perf_counter()
@@ -259,16 +276,27 @@ def run_evaluation(
             recognition = recognizer.recognize(audio)
         except (RuntimeError, ValueError) as exc:
             result.status = "unassessable_model"
+            result.exclusion_reason = f"Inference failed: {exc}"
             _progress(f"{label} finished in {perf_counter() - started:.2f}s, inference failed: {exc}")
             continue
 
-        result.pred_phones = to_base_phones(recognition["phonetic_transcription"])
+        result.decoded_ipa = recognition["phonetic_transcription"]
+        result.model_version = recognition["model_version"]
+        result.inference_time_ms = recognition["inference_time_ms"]
+        # Apply the same base-phone tokenizer to the decoded IPA and the reference IPA.
+        result.pred_phones = to_base_phones(result.decoded_ipa)
         result.status = "unassessable_model"
+        # The reported PER is conditional on successful recognition with a nonempty prediction.
         if recognition["status"] == "ok" and result.pred_phones:
             result.edits = levenshtein(ref_phones, result.pred_phones)
             result.status = "assessed"
+        elif recognition["status"] != "ok":
+            result.exclusion_reason = recognition["review_reason"] or "Recognizer returned an unassessable result."
+        else:
+            result.exclusion_reason = "Prediction contains no scorable base phones."
 
-        _progress(f"{label} finished in {perf_counter() - started:.2f}s, {result.status}")
+        outcome = result.exclusion_reason or result.status
+        _progress(f"{label} finished in {perf_counter() - started:.2f}s, {outcome}")
 
     return report
 
@@ -282,6 +310,8 @@ def _write_csv_report(path: Path, report: EvaluationReport) -> None:
         writer.writerow([
             "session_id", "utterance_id", "word", "clip_file", "actual_ipa",
             "status", "ref_phones", "pred_phones", "accuracy", "phone_error_rate",
+            "decoded_ipa", "exclusion_reason", "model_version", "inference_time_ms",
+            "reference_phone_count", "edit_count",
         ])
         for r in report.results:
             error_rate = r.phone_error_rate
@@ -290,22 +320,28 @@ def _write_csv_report(path: Path, report: EvaluationReport) -> None:
                 r.status, "|".join(r.ref_phones), "|".join(r.pred_phones),
                 "" if error_rate is None else f"{1 - error_rate:.4f}",
                 "" if error_rate is None else f"{error_rate:.4f}",
+                r.decoded_ipa, r.exclusion_reason, r.model_version, r.inference_time_ms,
+                len(r.ref_phones), r.edits,
             ])
 
 
 def print_summary(report: EvaluationReport) -> None:
     """Print error rates and counts to stdout."""
     print("\n=== Fine-tuned Pasketti model evaluation ===")
+    print("Scoring scope          : base phones, excluding stress, length and other diacritics")
     print(f"Rows read              : {report.total_rows}")
     for status, n in report.counts.items():
         print(f"  {status:<20}: {n}")
 
     assessed = len(report.assessed)
-    print(f"Assessed clips         : {assessed}/{report.total_rows}")
+    coverage = f" ({assessed / report.total_rows:.2%})" if report.total_rows else ""
+    print(f"Assessed clips         : {assessed}/{report.total_rows}{coverage}")
     if not assessed:
         print("No clips could be assessed. Check the clip paths and row statuses.")
         return
 
+    print(f"Scored reference phones: {report.scored_reference_phones}")
+    print(f"Total phone edits      : {report.total_edits}")
     print(f"Corpus phone error rate: {report.phone_error_rate:.2%}")
     print(f"Mean clip error rate   : {report.mean_clip_phone_error_rate:.2%}")
     print(f"Exact phone-seq match  : {report.exact_match_rate:.2%}")
@@ -327,7 +363,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--max-clips", type=int, default=None,
                         help="Optional cap on rows to evaluate (useful for a quick check).")
     parser.add_argument("--out-dir", type=Path, default=None,
-                        help="If given, also write per-clip results as CSV here.")
+                        help="If given, write per-clip CSV diagnostics and a summary JSON here.")
     args = parser.parse_args(argv)
 
     try:
@@ -351,6 +387,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         summary = {
             "total_rows": report.total_rows,
             "counts": report.counts,
+            "scoring_scope": "base_phones",
+            "dataset_csv": args.csv.name,
+            "device": args.device,
+            "max_clips": args.max_clips,
+            "model_versions": sorted({r.model_version for r in report.results if r.model_version}),
+            "scored_clips": len(report.assessed),
+            "scored_reference_phones": report.scored_reference_phones,
+            "total_phone_edits": report.total_edits,
             "mean_clip_phone_error_rate": mean_error,
             "phone_error_rate": corpus_error,
             "overall_phone_accuracy": None if mean_error is None else 1 - mean_error,
