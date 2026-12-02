@@ -1,4 +1,4 @@
-# Rescore existing predictions using normalized consonants without rerunning inference.
+# Rescore existing predictions using normalized phones without rerunning inference.
 import csv
 import re
 import sys
@@ -20,6 +20,13 @@ OUTPUT_COLUMNS = COLUMNS + [
     "stripped_pred_phones",
     "accuracy",
     "phone_error_rate"
+]
+
+WITH_VOWELS_COLUMNS = [
+    "ref_phones_with_vowels",
+    "stripped_pred_phones_with_vowels",
+    "accuracy_with_vowels",
+    "phone_error_rate_with_vowels",
 ]
 
 UPSTREAM_DIAGNOSTIC_COLUMNS = [
@@ -309,11 +316,11 @@ def remove_ignored_phones(phones):
     )
 
 
-def normalize_phones(phones, log=None):
+def normalize_phones(phones, log=None, *, keep_vowels=False):
     """
     Shared cleanup for reference and predicted phones.
 
-    - Drop vowels
+    - Drop vowels by default
     - Split tie-bar pairs
     - Remove aspiration
     - Convert palatalization into a separate j phone
@@ -325,10 +332,9 @@ def normalize_phones(phones, log=None):
     """
 
     # Filter vowels before splitting tied tokens, while the original token is still intact.
-    phones = split_tie_bars(
-        remove_vowels(phones),
-        log
-    )
+    if not keep_vowels:
+        phones = remove_vowels(phones)
+    phones = split_tie_bars(phones, log)
 
     phones = remove_syllabicity_marks(phones)
     phones = remove_aspiration(phones)
@@ -387,7 +393,7 @@ def extract_columns(
 
             writer = csv.DictWriter(
                 outfile,
-                fieldnames=OUTPUT_COLUMNS + diagnostic_columns,
+                fieldnames=OUTPUT_COLUMNS + diagnostic_columns + WITH_VOWELS_COLUMNS,
                 extrasaction="ignore"
             )
 
@@ -409,53 +415,28 @@ def extract_columns(
                 else:
                     row["audio_quality"] = "ok"
 
-                # -------------------------------------------------------
-                # Normalize reference phones
-                # -------------------------------------------------------
-
                 # Rebuild the reference from actual IPA because the input may already be normalized.
-                row["ref_phones"] = normalize_phones(
-                    strip_ref_phones(
-                        ipa_to_phones(row["actual_ipa"])
-                    ),
-                    split_counts
-                )
+                ref_phones = strip_ref_phones(ipa_to_phones(row["actual_ipa"]))
+                pred_phones = strip_pred_phones(row["pred_phones"])
 
-                # -------------------------------------------------------
-                # Normalize predicted phones
-                # -------------------------------------------------------
+                for suffix, keep_vowels, log in (
+                    ("", False, split_counts),
+                    ("_with_vowels", True, None),
+                ):
+                    ref = normalize_phones(ref_phones, log, keep_vowels=keep_vowels)
+                    hyp = normalize_phones(pred_phones, log, keep_vowels=keep_vowels)
+                    row[f"ref_phones{suffix}"] = ref
+                    row[f"stripped_pred_phones{suffix}"] = hyp
+                    row[f"accuracy{suffix}"] = ""
+                    row[f"phone_error_rate{suffix}"] = ""
 
-                row["stripped_pred_phones"] = normalize_phones(
-                    strip_pred_phones(row["pred_phones"]),
-                    split_counts
-                )
-
-                row["accuracy"] = ""
-                row["phone_error_rate"] = ""
-
-                # -------------------------------------------------------
-                # Calculate individual clip scores
-                # -------------------------------------------------------
-
-                # Keep per-clip scores for flagged audio so those clips remain reviewable.
-                if row["status"] == "assessed":
-
-                    ref = split_phones(row["ref_phones"])
-                    hyp = split_phones(
-                        row["stripped_pred_phones"]
-                    )
-
-                    if ref:
-
-                        S, D, I = edit_ops(ref, hyp)
-
-                        per = (S + D + I) / len(ref)
-
-                        row["phone_error_rate"] = f"{per:.4f}"
-
-                        row["accuracy"] = (
-                            f"{max(0.0, 1 - per):.4f}"
-                        )
+                    # Keep per-clip scores for flagged audio so those clips remain reviewable.
+                    if row["status"] == "assessed" and ref:
+                        ref_tokens = split_phones(ref)
+                        S, D, I = edit_ops(ref_tokens, split_phones(hyp))
+                        per = (S + D + I) / len(ref_tokens)
+                        row[f"phone_error_rate{suffix}"] = f"{per:.4f}"
+                        row[f"accuracy{suffix}"] = f"{max(0.0, 1 - per):.4f}"
 
                 writer.writerow(row)
 
@@ -555,17 +536,18 @@ def evaluate(
 
     status_counts = Counter()
     poor_audio_status_counts = Counter()
-
-    substitutions = deletions = insertions = 0
-    total_ref = 0
-
-    clip_rates = []
-    exact = 0
-    scored_empty_predictions = 0
+    consonants = Counter()
+    with_vowels = Counter()
 
     with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        scoring_modes = [("", consonants)]
+        if {"ref_phones_with_vowels", "stripped_pred_phones_with_vowels"}.issubset(
+            reader.fieldnames or []
+        ):
+            scoring_modes.append(("_with_vowels", with_vowels))
 
-        for row in csv.DictReader(f):
+        for row in reader:
 
             status_counts[row["status"]] += 1
 
@@ -576,24 +558,23 @@ def evaluate(
             if row["status"] != "assessed":
                 continue
 
-            ref = split_phones(row["ref_phones"])
+            for suffix, totals in scoring_modes:
+                ref = split_phones(row[f"ref_phones{suffix}"])
+                if not ref:
+                    continue
 
-            hyp = split_phones(
-                row["stripped_pred_phones"]
-            )
-
-            if not ref:
-                continue
-
-            S, D, I = edit_ops(ref, hyp)
-            # Corpus PER pools edits and reference phones. Mean clip PER weights clips equally.
-            substitutions += S
-            deletions += D
-            insertions += I
-            total_ref += len(ref)
-            clip_rates.append((S + D + I) / len(ref))
-            exact += ref == hyp
-            scored_empty_predictions += not hyp
+                hyp = split_phones(row[f"stripped_pred_phones{suffix}"])
+                S, D, I = edit_ops(ref, hyp)
+                per = (S + D + I) / len(ref)
+                totals["scored"] += 1
+                totals["substitutions"] += S
+                totals["deletions"] += D
+                totals["insertions"] += I
+                totals["reference_phones"] += len(ref)
+                totals["clip_error_rate_sum"] += per
+                totals["clip_accuracy_sum"] += max(0.0, 1 - per)
+                totals["exact"] += ref == hyp
+                totals["empty_predictions"] += not hyp
 
     # -----------------------------------------------------------
     # Summary
@@ -602,9 +583,9 @@ def evaluate(
     rows_read = sum(status_counts.values())
 
     poor_audio_count = sum(poor_audio_status_counts.values())
-    scored = len(clip_rates)
+    scored = consonants["scored"]
     eligible_assessed = status_counts["assessed"] - poor_audio_status_counts["assessed"]
-    total_errors = substitutions + deletions + insertions
+    total_errors = consonants["substitutions"] + consonants["deletions"] + consonants["insertions"]
 
     lines = [
         f"=== {title} ===",
@@ -634,11 +615,11 @@ def evaluate(
     )
     lines.extend([
         f"{'Assessed with empty reference':<30}: {eligible_assessed - scored}",
-        f"{'Scored with empty prediction':<30}: {scored_empty_predictions}",
-        f"{'Scored reference phones':<30}: {total_ref}",
-        f"{'Substitutions':<30}: {substitutions}",
-        f"{'Deletions':<30}: {deletions}",
-        f"{'Insertions':<30}: {insertions}",
+        f"{'Scored with empty prediction':<30}: {consonants['empty_predictions']}",
+        f"{'Scored reference phones':<30}: {consonants['reference_phones']}",
+        f"{'Substitutions':<30}: {consonants['substitutions']}",
+        f"{'Deletions':<30}: {consonants['deletions']}",
+        f"{'Insertions':<30}: {consonants['insertions']}",
     ])
 
     # -----------------------------------------------------------
@@ -649,17 +630,17 @@ def evaluate(
 
         lines.append(
             f"{'Corpus phone error rate':<30}: "
-            f"{total_errors / total_ref:.2%}"
+            f"{total_errors / consonants['reference_phones']:.2%}"
         )
 
         lines.append(
             f"{'Mean clip error rate':<30}: "
-            f"{sum(clip_rates) / scored:.2%}"
+            f"{consonants['clip_error_rate_sum'] / scored:.2%}"
         )
 
         lines.append(
             f"{'Exact phone-seq match':<30}: "
-            f"{exact / scored:.2%}"
+            f"{consonants['exact'] / scored:.2%}"
         )
 
     else:
@@ -668,12 +649,23 @@ def evaluate(
             "No eligible assessed clips with a reference to score."
         )
 
-    # -----------------------------------------------------------
-    # Tie-bar report
-    # -----------------------------------------------------------
+    lines.extend(["", "Aggregate accuracy"])
+    for suffix, totals in scoring_modes:
+        scope = "with vowels" if suffix else "without vowels"
+        if totals["scored"]:
+            errors = totals["substitutions"] + totals["deletions"] + totals["insertions"]
+            corpus_accuracy = max(0.0, 1 - errors / totals["reference_phones"])
+            mean_accuracy = totals["clip_accuracy_sum"] / totals["scored"]
+            lines.extend([
+                f"Corpus accuracy ({scope}): {corpus_accuracy:.2%}",
+                f"Mean clip accuracy ({scope}): {mean_accuracy:.2%}",
+            ])
+        else:
+            lines.append(f"Accuracy ({scope}): N/A (no eligible assessed clips with a reference)")
 
     if split_counts:
 
+        lines.append("")
         lines.append(
             "Tie-bar splits across all rows, reference and prediction (token -> phones : count)"
         )

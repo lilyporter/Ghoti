@@ -286,3 +286,5 @@ TSWLatexianTemp*
 ## Python bytecode from the build scripts
 __pycache__/
 *.pyc
+
+/test/test_reanalyze_csv.py
