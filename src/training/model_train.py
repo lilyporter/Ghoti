@@ -1,5 +1,3 @@
-
-import os
 import numpy as np
 import pandas as pd
 import librosa
@@ -62,15 +60,16 @@ def train_pasketti_model():
     MODEL_NAME = "drivendata/pasketti-phonetic"
 
     DATA_DIR = Path(
-        r"C:/Users/Jimbo/Desktop/ProcessedPreliminaryData"
+        r"C:\Users\Jimbo\Documents\McMaster Final Year\4G06 Capstone\Ghoti\data"
     ).resolve()
 
-    TRAIN_DIR = DATA_DIR / "Paidologos"
-    VALIDATION_DIR = DATA_DIR / "Penney"
+    # TRAIN_DIR = DATA_DIR / "Paidologos"
+    # VALIDATION_DIR = DATA_DIR / "Penney"
 
-    TRAIN_CSV = TRAIN_DIR / "dataset.csv"
-    VALIDATION_CSV = VALIDATION_DIR / "dataset.csv"
+    # TRAIN_CSV = TRAIN_DIR / "dataset.csv"
+    # VALIDATION_CSV = VALIDATION_DIR / "dataset.csv"
 
+    DATA_CSV = DATA_DIR / "combined_normalized_transcript.csv"
     OUTPUT_DIR = "models/pasketti-finetuned"
 
     SAMPLE_RATE = 16000
@@ -89,8 +88,13 @@ def train_pasketti_model():
     # Load CSV datasets
     # -------------------------
 
-    train_df = pd.read_csv(TRAIN_CSV)
-    validation_df = pd.read_csv(VALIDATION_CSV)
+    df = pd.read_csv(DATA_CSV)
+    df['split'] = np.random.randn(df.shape[0], 1)
+
+    msk = np.random.rand(len(df)) <= 0.7
+
+    train_df = df[msk]
+    validation_df = df[~msk]
 
     train_dataset = Dataset.from_pandas(train_df)
     validation_dataset = Dataset.from_pandas(validation_df)
@@ -118,59 +122,51 @@ def train_pasketti_model():
     print("Validation unsupported symbols:")
     print(find_unsupported_symbols(validation_df, processor))
 
-    # Add missing IPA symbols to the tokenizer
-    new_tokens = [
-        'ʰ', 'ʲ', 'ɤ', '.', '̩',
-        'ʷ', 'a', 'ɡ', 'ʦ', 'ʍ'
-    ]
+    # # Add missing IPA symbols to the tokenizer
+    # new_tokens = [
+    #     'ɤ', 'a', 'ɡ', 'ʦ', 'ʍ'
+    # ]
 
-    num_added = processor.tokenizer.add_tokens(new_tokens)
+    # num_added = processor.tokenizer.add_tokens(new_tokens)
 
-    # Expand the CTC classification head if new tokens were added
-    if num_added > 0:
-        old_head = model.lm_head
+    # # Expand the CTC classification head if new tokens were added
+    # if num_added > 0:
+    #     old_head = model.lm_head
 
-        new_head = torch.nn.Linear(
-            old_head.in_features,
-            len(processor.tokenizer),
-            bias=old_head.bias is not None,
-            device=old_head.weight.device,
-            dtype=old_head.weight.dtype
-        )
+    #     new_head = torch.nn.Linear(
+    #         old_head.in_features,
+    #         len(processor.tokenizer),
+    #         bias=old_head.bias is not None,
+    #         device=old_head.weight.device,
+    #         dtype=old_head.weight.dtype
+    #     )
 
-        # Preserve existing pretrained weights
-        with torch.no_grad():
-            new_head.weight[:old_head.out_features].copy_(
-                old_head.weight
-            )
+    #     # Preserve existing pretrained weights
+    #     with torch.no_grad():
+    #         new_head.weight[:old_head.out_features].copy_(
+    #             old_head.weight
+    #         )
 
-            if old_head.bias is not None:
-                new_head.bias[:old_head.out_features].copy_(
-                    old_head.bias
-                )
+    #         if old_head.bias is not None:
+    #             new_head.bias[:old_head.out_features].copy_(
+    #                 old_head.bias
+    #             )
 
-        model.lm_head = new_head
-        model.config.vocab_size = len(processor.tokenizer)
+    #     model.lm_head = new_head
+    #     model.config.vocab_size = len(processor.tokenizer)
 
-        print(f"Added {num_added} IPA tokens.")
-        print(f"New vocabulary size: {len(processor.tokenizer)}")
+    #     print(f"Added {num_added} IPA tokens.")
+    #     print(f"New vocabulary size: {len(processor.tokenizer)}")
 
-    print(f"Added {num_added} new IPA tokens.")
+    # print(f"Added {num_added} new IPA tokens.")
 
     # -------------------------
     # Preprocess examples
     # -------------------------
 
-    def preprocess(example, train=True):
-
-        # Resolve the audio file path
-        tmp_clip_file = str(example["clip_file"]).replace("\\", "/")
-        tmp_clip_file = tmp_clip_file.split("/")[-1]
-
-        clip_path = (
-            TRAIN_DIR if train else VALIDATION_DIR
-        ) / "clips" / tmp_clip_file
-
+    def preprocess(example):
+        tmp_clip_path = example["clip_file"]
+        clip_path = DATA_DIR / tmp_clip_path
         if not clip_path.is_file():
             raise FileNotFoundError(
                 f"Audio file not found: {clip_path}"
@@ -245,12 +241,12 @@ def train_pasketti_model():
         }
 
     train_dataset = train_dataset.map(
-        lambda x: preprocess(x, train=True),
+        lambda x: preprocess(x),
         remove_columns=train_dataset.column_names
     )
 
     validation_dataset = validation_dataset.map(
-        lambda x: preprocess(x, train=False),
+        lambda x: preprocess(x),
         remove_columns=validation_dataset.column_names
     )
 
