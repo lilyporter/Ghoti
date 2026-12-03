@@ -1,0 +1,6 @@
+pandas
+numpy
+playwright
+eng-to-ipa
+requests
+soundfile
