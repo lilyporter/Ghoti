@@ -1,0 +1,16 @@
+High-level menu
+- Profile
+- Patients
+- Calendar
+- Model Loading
+- Lesson/Test Maker
+- Session Management
+
+Image 1 - first screen
+initial list of all high-level menu
+
+Image 2 - profile clicked
+high-level menu on left side with option of minimizing it
+Profile has this sub-menu:
+  - Personal Information
+  - Account & Security
