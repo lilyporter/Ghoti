@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ghoti — UI Mockup</title>
+<style>
+  /* Minimal: no gradients/shadows/decoration. Big click targets, clear flow. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #fff; color: #111; font-size: 15px;
+    height: 100vh; overflow: hidden;
+  }
+
+  /* Top bar */
+  .topbar {
+    height: 52px; border-bottom: 1px solid #ccc;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 16px; position: fixed; top: 0; left: 0; right: 0; background: #fff; z-index: 20;
+  }
+  .brand { font-weight: 700; font-size: 17px; }
+  .brand span { color: #666; font-weight: 400; margin-left: 6px; font-size: 13px; }
+
+  /* Screen switcher (for reviewing both mockups) */
+  .switch { display: flex; gap: 2px; border: 1px solid #ccc; }
+  .switch button { border: none; background: #fff; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+  .switch button.on { background: #111; color: #fff; }
+
+  /* Layout */
+  .layout { display: flex; height: calc(100vh - 52px); margin-top: 52px; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 240px; border-right: 1px solid #ccc; background: #fff;
+    padding: 8px 0; overflow: hidden; transition: width .2s ease; flex-shrink: 0;
+    display: flex; flex-direction: column;
+  }
+  .sidebar.collapsed { width: 60px; }
+
+  .nav-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 16px; cursor: pointer; border: 1px solid transparent;
+  }
+  .nav-item:hover { background: #f2f2f2; }
+  .nav-item .icon { width: 22px; text-align: center; flex-shrink: 0; font-size: 16px; }
+  .nav-item .label { white-space: nowrap; }
+  .sidebar.collapsed .nav-item .label,
+  .sidebar.collapsed .sub-menu,
+  .sidebar.collapsed .section { display: none; }
+
+  .section { font-size: 11px; text-transform: uppercase; color: #888; padding: 14px 16px 4px; }
+
+  /* Sub-menu under Profile */
+  .sub-menu a {
+    display: block; padding: 11px 16px 11px 50px; font-size: 14px;
+    color: #222; text-decoration: none; border-left: 3px solid transparent;
+  }
+  .sub-menu a:hover { background: #f2f2f2; }
+  .sub-menu a.active { border-left-color: #111; font-weight: 600; }
+
+  /* Collapse control */
+  .collapse { margin-top: auto; border-top: 1px solid #ccc; padding: 14px 16px; cursor: pointer; display: flex; align-items: center; gap: 12px; }
+  .collapse:hover { background: #f2f2f2; }
+  .sidebar.collapsed .collapse { justify-content: center; }
+  .sidebar.collapsed .collapse .label { display: none; }
+
+  /* Content */
+  .content { flex: 1; padding: 28px 32px; overflow-y: auto; }
+  .title { font-size: 22px; margin-bottom: 4px; }
+  .sub { color: #555; margin-bottom: 26px; font-size: 14px; }
+
+  /* Screen 1 — big clickable menu list */
+  .menu-list { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+  .menu-row {
+    border: 1px solid #999; padding: 20px 20px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .menu-row:hover { background: #f5f5f5; border-color: #111; }
+  .menu-row .name { font-size: 17px; font-weight: 500; }
+  .menu-row .arrow { color: #666; }
+
+  /* Screen 2 — profile content */
+  .panel { border: 1px solid #999; padding: 24px; max-width: 560px; }
+  .panel h2 { font-size: 17px; margin-bottom: 18px; }
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 16px; }
+  .field label { font-size: 13px; color: #555; }
+  .field input { padding: 9px 10px; border: 1px solid #999; font-size: 14px; }
+  .save { margin-top: 6px; border: 1px solid #111; background: #111; color: #fff; padding: 10px 20px; cursor: pointer; font-size: 14px; }
+  .save:hover { background: #333; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="brand">Ghoti<span>speech analysis console</span></div>
+    <div class="switch" id="switch">
+      <button data-screen="1" class="on">Screen 1 — Menu</button>
+      <button data-screen="2">Screen 2 — Profile</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <!-- High-level menu / sidebar -->
+    <nav class="sidebar" id="sidebar">
+      <div class="section">Menu</div>
+
+      <!-- Profile with expandable sub-menu -->
+      <div class="nav-item has-sub" onclick="toggleSub(this)">
+        <span class="icon">&#128100;</span><span class="label">Profile</span>
+      </div>
+      <div class="sub-menu">
+        <a href="#personal" class="active" onclick="selectSub(event, this)">Personal Information</a>
+        <a href="#security" onclick="selectSub(event, this)">Account &amp; Security</a>
+      </div>
+
+      <div class="nav-item" onclick="go('Patients')"><span class="icon">&#128101;</span><span class="label">Patients</span></div>
+      <div class="nav-item" onclick="go('Calendar')"><span class="icon">&#128197;</span><span class="label">Calendar</span></div>
+      <div class="nav-item" onclick="go('Model Loading')"><span class="icon">&#128426;</span><span class="label">Model Loading</span></div>
+      <div class="nav-item" onclick="go('Lesson/Test Maker')"><span class="icon">&#9998;&#65039;</span><span class="label">Lesson/Test Maker</span></div>
+      <div class="nav-item" onclick="go('Session Management')"><span class="icon">&#128259;</span><span class="label">Session Management</span></div>
+
+      <div class="collapse" onclick="toggleSidebar()">
+        <span class="icon" id="collapse-icon">&#9776;</span><span class="label">Collapse menu</span>
+      </div>
+    </nav>
+
+    <!-- Main content -->
+    <main class="content">
+
+      <!-- SCREEN 1: initial list of all high-level menu items -->
+      <section id="screen1">
+        <div class="title">Menu</div>
+        <div class="sub">Select a section to open it.</div>
+        <div class="menu-list">
+          <div class="menu-row" onclick="goProfile()"><span class="name">&#128100; Profile</span><span class="arrow">&#8594;</span></div>
+          <div class="menu-row" onclick="go('Patients')"><span class="name">&#128101; Patients</span><span class="arrow">&#8594;</span></div>
+          <div class="menu-row" onclick="go('Calendar')"><span class="name">&#128197; Calendar</span><span class="arrow">&#8594;</span></div>
+          <div class="menu-row" onclick="go('Model Loading')"><span class="name">&#128426; Model Loading</span><span class="arrow">&#8594;</span></div>
+          <div class="menu-row" onclick="go('Lesson/Test Maker')"><span class="name">&#9998;&#65039; Lesson/Test Maker</span><span class="arrow">&#8594;</span></div>
+          <div class="menu-row" onclick="go('Session Management')"><span class="name">&#128259; Session Management</span><span class="arrow">&#8594;</span></div>
+        </div>
+      </section>
+
+      <!-- SCREEN 2: Profile clicked -->
+      <section id="screen2" class="hidden">
+        <div class="title">Profile — Personal Information</div>
+        <div class="sub">Edit your profile details below.</div>
+        <div class="panel">
+          <h2>Personal Information</h2>
+          <div class="field"><label>Full Name</label><input value="Dr. Alex Rivera" /></div>
+          <div class="field"><label>Specialization</label><input value="Speech-Language Pathologist" /></div>
+          <div class="field"><label>Email</label><input value="alex.rivera@ghoti.app" /></div>
+          <div class="field"><label>License #</label><input value="SLP-48210" /></div>
+          <button class="save">Save changes</button>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+<script>
+  // Switch between the two mockup screens (top-right)
+  document.getElementById('switch').addEventListener('click', function(e){
+    var b = e.target.closest('button'); if(!b) return;
+    var which = b.dataset.screen;
+    this.querySelectorAll('button').forEach(function(x){ x.classList.remove('on'); });
+    b.classList.add('on');
+    document.getElementById('screen1').classList.toggle('hidden', which !== '1');
+    document.getElementById('screen2').classList.toggle('hidden', which !== '2');
+  });
+
+  // From Screen 1, clicking Profile navigates to Screen 2 (Profile view)
+  function goProfile(){ document.querySelector('[data-screen="2"]').click(); }
+
+  // Expand / collapse the Profile sub-menu
+  function toggleSub(el){ el.classList.toggle('open'); }
+
+  // Select a sub-menu item
+  function selectSub(e, a){
+    e.preventDefault();
+    document.querySelectorAll('.sub-menu a').forEach(function(x){ x.classList.remove('active'); });
+    a.classList.add('active');
+  }
+
+  // Collapse / expand the whole sidebar
+  function toggleSidebar(){
+    var sb = document.getElementById('sidebar');
+    sb.classList.toggle('collapsed');
+    document.getElementById('collapse-icon').innerHTML =
+      sb.classList.contains('collapsed') ? '&#9744;' : '&#9776;';
+  }
+
+  // Placeholder for other menu items (would navigate to their own pages)
+  function go(name){ console.log('Navigate to:', name); }
+</script>
+</body>
+</html>
