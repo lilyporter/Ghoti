@@ -4,7 +4,12 @@ export default function WordArt({ word }) {
   let art
   switch (word) {
     case 'spoon':
-      art = <><circle cx="200" cy="200" r="135" fill="#e0f2f6"/><g transform="rotate(32 200 200)"><rect x="185" y="165" width="30" height="148" rx="15" fill="#5c9ebc"/><ellipse cx="200" cy="140" rx="45" ry="62" fill="#82bdd3"/><ellipse cx="200" cy="136" rx="32" ry="48" fill="#afdce8"/><path d="M180 129q1-21 15-29" fill="none" stroke="#e4f8fc" strokeWidth="7" strokeLinecap="round"/></g></>
+      art = <><circle cx="200" cy="200" r="135" fill="#e0f2f6"/>
+        <g transform="rotate(27 200 200)">
+          <path d="M200 85c-27 0-43 26-43 61 0 32 15 56 33 62l-5 94c-1 11 5 18 15 18s16-7 15-18l-5-94c18-6 33-30 33-62 0-35-16-61-43-61Z" fill="#6c9fba"/>
+          <ellipse cx="200" cy="142" rx="34" ry="49" fill="#c8e6ef"/>
+          <path d="M176 144c0-18 5-30 14-37m10 111v82" fill="none" stroke="#eef9fc" strokeLinecap="round" strokeWidth="6"/>
+        </g></>
       break
     case 'leaf':
       art = <><circle cx="200" cy="200" r="135" fill="#e8f4d9"/><path d="M124 263c-38-112 71-148 159-158 4 97-41 190-151 162Z" fill="#81bb76"/><path d="m109 293 135-143m-96 102-11-47m42 15 52-7m-22-25-6-33" fill="none" stroke="#427b58" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"/></>

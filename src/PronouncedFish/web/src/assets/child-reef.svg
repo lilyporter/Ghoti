@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="1194" height="746" viewBox="0 0 1194 746" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Underwater scenery" clip-path="url(#clip0_0_16)">
+<ellipse id="Water glow" cx="1060" cy="355" rx="350" ry="315" fill="#D6F1F5"/>
+<path id="Seabed" d="M0 652.704C200 580.569 340 700.795 570 650.781C790 598.843 995 547.867 1194 619.041V746H0V652.704Z" fill="#C7EEF0"/>
+<path id="Seaweed" d="M1203.63 750C1170.3 710.19 1161.75 668.933 1177.96 626.229M1211.73 743.486C1216.2 735.08 1220.16 726.509 1223.63 717.774M1223.63 717.774C1242.57 670.094 1246.71 617.503 1236.05 560M1223.63 717.774C1221.12 719.12 1218.5 720.453 1215.79 721.771M1223.63 717.774C1265.27 695.464 1278.86 669.292 1264.42 639.257" stroke-width="17" stroke-linecap="round" stroke="#33866B"/>
+<path id="Coral" d="M-0.648445 734L-1.42129 700.812M-1.42129 700.812L-3.16578 625.899M-1.42129 700.812C-2.40632 701.009 -3.40738 701.186 -4.42445 701.345M-1.42129 700.812C34.9768 693.539 49.4994 659.935 42.1463 600M-3.16578 676.571C-36.7303 677.322 -52.2539 660.807 -49.7366 627.025" stroke-width="19" stroke-linecap="round" stroke="#E97B46"/>
+<path id="Soft coral" d="M1179.5 755L1179.01 732.71M1179.01 732.71L1177.89 682.395M1179.01 732.71C1178.38 732.842 1177.74 732.961 1177.09 733.067M1179.01 732.71C1202.24 727.825 1211.51 705.255 1206.82 665M1177.89 716.429C1156.47 716.933 1146.56 705.84 1148.17 683.151" stroke-width="12" stroke-linecap="round" stroke="#D85A61"/>
+<circle id="Bubble" cx="1058.5" cy="112.5" r="11" stroke-width="3" stroke="#B8E2E9"/>
+<circle id="Bubble_2" cx="1106.5" cy="196.5" r="5" stroke-width="3" stroke="#B8E2E9"/>
+<circle id="Bubble_3" cx="986" cy="467" r="6.5" stroke-width="3" stroke="#B8E2E9"/>
+<circle id="Bubble_4" cx="34" cy="269" r="7.5" stroke-width="3" stroke="#B8E2E9"/>
+</g>
+<defs>
+<clipPath id="clip0_0_16">
+<rect width="1194" height="746" fill="white"/>
+</clipPath>
+</defs>
+</svg>

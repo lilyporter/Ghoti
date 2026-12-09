@@ -1,13 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import './dashboard.css'
-import Mascot from './Mascot'
 import TranscriptionEditor from './TranscriptionEditor'
-import maya from './maya.json'
-import overviewIcon from './assets/overview.svg'
-import caseloadIcon from './assets/caseload.svg'
-import sessionIcon from './assets/session.svg'
-import practiceIcon from './assets/practice.svg'
-import notesIcon from './assets/notes.svg'
 import dashboardNote from './assets/dashboard-note.svg'
 import dashboardPlay from './assets/dashboard-play.svg'
 
@@ -82,18 +75,21 @@ function attemptAnalysis(result) {
   return result.clinician_transcription?.analysis ?? result.analysis
 }
 
-export default function SessionDashboard({ samples, sampleError }) {
-  const { patient } = maya
+export default function SessionDashboard({ samples, sampleError, record, practiceHref, sessionId }) {
+  const { patient, notes } = record
+  const recordPath = `/slp/clients/${patient.id}`
+  const pastSessionId = sessionId === 'current' ? undefined : sessionId
   const [session, setSession] = useState(null)
   const [history, setHistory] = useState([])
+  const [historyLoaded, setHistoryLoaded] = useState(false)
   const [historyError, setHistoryError] = useState(false)
-  const [selectedHistory, setSelectedHistory] = useState(null)
-  const [pendingOnly, setPendingOnly] = useState(false)
+  const [pendingOnly, setPendingOnly] = useState(() => new URLSearchParams(window.location.search).get('review') === 'pending')
   const [error, setError] = useState('')
   const [playError, setPlayError] = useState('')
   const [editing, setEditing] = useState(null)
   const [saveCount, setSaveCount] = useState(0)
   const playingRef = useRef(null)
+  const jumpToAttempts = useRef(window.location.hash === '#attempts')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -102,7 +98,11 @@ export default function SessionDashboard({ samples, sampleError }) {
         if (!response.ok) throw Error()
         return response.json()
       })
-      .then(setHistory)
+      .then(data => {
+        setHistory(data)
+        setHistoryLoaded(true)
+        setHistoryError(false)
+      })
       .catch(error => { if (error.name !== 'AbortError') setHistoryError(true) })
     return () => controller.abort()
   }, [saveCount])
@@ -139,7 +139,7 @@ export default function SessionDashboard({ samples, sampleError }) {
 
   const byId = new Map((session?.results || []).map(result => [result.sample_id, result]))
   const rows = samples.map(sample => ({ sample, result: byId.get(sample.id) })).filter(row => row.result)
-  const historyIndex = history.findIndex(item => item.id === selectedHistory)
+  const historyIndex = history.findIndex(item => item.id === pastSessionId)
   const attemptRows = historyIndex < 0 ? rows : history[historyIndex].attempts.map(result => ({
     result,
     sample: { id: result.sample_id, target_word: result.target_word, audio_url: '/api/history/' + encodeURIComponent(result.sample_id) + '/audio' },
@@ -153,12 +153,12 @@ export default function SessionDashboard({ samples, sampleError }) {
   const withChanges = comparisons.filter(analysis => analysis.status === 'ok' && !analysis.matches_target).length
   const unassessable = rows.length - exact - withChanges
 
-  function selectSession(id) {
-    setSelectedHistory(id)
-    setPendingOnly(false)
-    setPlayError('')
-    playingRef.current?.pause()
-  }
+  useEffect(() => {
+    if (jumpToAttempts.current && attemptRows.length && (!pastSessionId || historyIndex >= 0)) {
+      document.getElementById('attempts')?.scrollIntoView()
+      jumpToAttempts.current = false
+    }
+  }, [attemptRows.length, historyIndex, pastSessionId])
 
   function play(sample) {
     playingRef.current?.pause()
@@ -187,128 +187,111 @@ export default function SessionDashboard({ samples, sampleError }) {
     setSaveCount(count => count + 1)
   }
 
-  return <div className="dashboard">
-    <aside className="dash-sidebar">
-      <div className="dash-brand"><Mascot small /> PronouncedFish</div>
-      <nav aria-label="Patient record">
-        <a className="dash-nav-item" href="#patient"><span><img src={overviewIcon} alt=""/></span>Overview</a>
-        <a className="dash-nav-item" href="#history"><span><img src={caseloadIcon} alt=""/></span>Previous sessions</a>
-        <a className="dash-nav-item dash-nav-active" href="#session"><span><img src={sessionIcon} alt=""/></span>Session analysis</a>
-        <a className="dash-nav-item" href="#practice"><span><img src={practiceIcon} alt=""/></span>Practice plan</a>
-        <a className="dash-nav-item" href="#notes"><span className="dash-nav-note"><img src={notesIcon} alt=""/></span>Clinical notes</a>
-      </nav>
-      <div className="dash-clinician"><span className="dash-avatar small">JL</span><span><strong>Jordan Lee, SLP</strong><small>Clinician</small></span></div>
-    </aside>
+  if (pastSessionId && historyIndex < 0) return <section className="dash-card caseload-empty">
+    <h1>{patient.name}</h1>
+    <p role="status">{historyLoaded || historyError ? 'Session unavailable.' : 'Loading session…'}</p>
+    {(historyLoaded || historyError) && <a href={`${recordPath}#history`}>Back to sessions</a>}
+  </section>
 
-    <div className="dash-main-area">
-      <header className="dash-workspace-header"><span>Session analysis</span><span>{patient.language}</span></header>
-      <main className="dash-content">
-        <div id="patient" className="dash-profile">
-          <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
-          <div><h1>{patient.name}</h1><p>Age {patient.age} · {patient.language}</p></div>
-          <a className="dash-notes-link" href="#notes"><span><img src={dashboardNote} alt=""/></span>Session notes</a>
-        </div>
-        <nav className="dash-tabs" aria-label="Maya Chen’s record">
-          <a href="#session">Progress &amp; sessions</a>
-          <a href="#practice">Practice plan</a>
-          <a href="#notes">Notes</a>
-        </nav>
-        {(error || sampleError) && <p className="dash-load-error" role="alert">{error || sampleError}</p>}
-        {!error && !sampleError && !rows.length && <p className="dash-loading">
-          {session && samples.length ? 'Complete an iPad session to see its results.' : 'Loading session…'}
-        </p>}
-
-        <div id="session" className="dash-overview dash-session-overview">
-          <ProgressHistory history={history} />
-          {rows.length > 0 && <section className="dash-card dash-latest" aria-labelledby="session-heading">
-            <div className="dash-card-heading">
-              <h2 id="session-heading">{session.completed_at ? 'Latest session' : 'Example session'}</h2>
-              {reviewed < rows.length && <a className="dash-pill dash-change-pill" href="#attempts" onClick={() => {
-                selectSession(null)
-                setPendingOnly(true)
-              }}>{rows.length - reviewed} to review</a>}
-            </div>
-            <h3>Sunny Reef</h3>
-            {session.completed_at && <time dateTime={session.completed_at}>{new Date(session.completed_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
-            <dl className="dash-session-totals">
-              <div><dt>Prompts</dt><dd>{new Set(rows.map(({ sample }) => sample.target_word)).size}</dd></div>
-              <div><dt>Attempts</dt><dd>{rows.length}</dd></div>
-              <div><dt>Reviewed</dt><dd>{reviewed}</dd></div>
-            </dl>
-            <div className="dash-session-score" role="status">
-              <strong>{exact} / {rows.length}</strong>
-              <span>{reviewed ? 'Word matches' : 'Model word matches'}{unassessable > 0 && <small>{unassessable} unassessed</small>}</span>
-            </div>
-          </section>}
-        </div>
-
-        {attemptRows.length > 0 && <>
-          <section id="attempts" className="dash-card dash-attempts" aria-labelledby="attempts-heading">
-            <div className="dash-attempts-header">
-              <div><h2 id="attempts-heading">{historyIndex < 0 ? "Session attempts" : `Session ${historyIndex + 1} attempts`}</h2>{historyIndex < 0 && <span>Sunny Reef</span>}</div>
-              <div className="dash-attempt-filters" role="group" aria-label="Filter attempts">
-                {historyIndex >= 0 && <button className="dash-text-button" onClick={() => selectSession(null)}>Current session</button>}
-                <button type="button" aria-pressed={!pendingOnly} onClick={() => setPendingOnly(false)}>All attempts ({attemptRows.length})</button>
-                <button type="button" aria-pressed={pendingOnly} onClick={() => setPendingOnly(true)}>Pending ({pendingAttempts.length})</button>
-              </div>
-            </div>
-            {playError && !editing && <p className="dash-load-error" role="alert">{playError}</p>}
-            <div className="dash-table-wrap"><table className="dash-results"><thead><tr><th>Word</th><th>Target</th><th>Transcription</th><th>Actions</th></tr></thead><tbody>
-              {!visibleAttempts.length && <tr><td colSpan="4">No pending attempts.</td></tr>}
-              {visibleAttempts.map(({ sample, result }) => {
-                const correction = result.clinician_transcription
-                const analysis = attemptAnalysis(result)
-                const alignment = analysis.alignment
-                const differences = alignment.filter(row => row.kind !== 'match')
-                const source = correction ? 'Clinician' : 'Model'
-                return <tr key={sample.id}>
-                  <td><strong>{sample.target_word}</strong></td>
-                  <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
-                    alignment={alignment.filter(row => row.expected_phone != null)} /></td>
-                  <td>
-                    <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
-                      alignment={alignment.filter(row => row.recognized_phone != null)} />
-                    <small className="dash-result-meta">{source}</small>
-                    {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
-                  </td>
-                  <td><div className="dash-attempt-actions">
-                    <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><img src={dashboardPlay} alt=""/></button>
-                    <button className="dash-text-button" aria-label={`Edit transcription for ${sample.target_word}`} onClick={() => {
-                      setPlayError('')
-                      setEditing({ sample, result, key: sessionKey })
-                    }}>Edit</button>
-                  </div></td>
-                </tr>
-              })}
-            </tbody></table></div>
-          </section>
-        </>}
-
-        <div id="history" className="dash-overview dash-history-overview">
-          <section className="dash-card dash-attempts">
-            <div className="dash-attempts-header"><h2>Previous sessions</h2><span className="dash-pill">{history.length} sessions</span></div>
-            {historyError && <p className="dash-load-error" role="alert">Could not load recording history.</p>}
-            {history.length > 0 && <div className="dash-table-wrap"><table><thead><tr><th>Session</th><th>Attempts</th><th>Model matches</th><th>Analysis</th></tr></thead><tbody>
-              {history.map(({ id, attempts }, index) => <tr key={id}>
-                <td><strong>Session {index + 1}</strong></td>
-                <td>{attempts.length}</td>
-                <td>{attempts.filter(({ analysis }) => analysis.matches_target).length}/{attempts.length}</td>
-                <td><a className="dash-text-button" href="#attempts" onClick={() => selectSession(id)} aria-label={`Review session ${index + 1}`}>Review</a></td>
-              </tr>)}
-            </tbody></table></div>}
-          </section>
-          <section id="practice" className="dash-card dash-home-practice">
-            <h2>Practice goals</h2>
-            {maya.goals.map(goal => <div className="dash-goal" key={goal.id}><div><span className="dash-pill">{goal.sound}</span><strong>{goal.title}</strong></div><small>Goal {goal.target}%</small></div>)}
-            <h3>Practice words</h3>
-            <div className="dash-practice-words">{maya.practice.words.map(word => <span key={word}>{word}</span>)}</div>
-          </section>
-        </div>
-        <section id="notes" className="dash-card dash-clinical-notes"><h2>Clinical notes</h2>{maya.notes.map(note => <article key={note.id}><div><strong>{note.title}</strong><span>{note.author} · <time dateTime={note.createdAt}>{note.date}</time></span></div><p>{note.text}</p></article>)}</section>
-      </main>
+  return <>
+    <div id="patient" className="dash-profile">
+      <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+      <div><h1>{patient.name}</h1><p>Age {patient.age} · {patient.language}</p></div>
+      <a className="dash-notes-link" href="#notes"><span><img src={dashboardNote} alt=""/></span>Session notes</a>
     </div>
-    {editing && <TranscriptionEditor sample={editing.sample} result={editing.result}
+    <nav className="dash-tabs" aria-label={`${patient.name}’s record`}>
+      <a href="#session">Progress &amp; sessions</a>
+      <a href={practiceHref}>Practice plan</a>
+      <a href="#notes">Notes</a>
+    </nav>
+    {(error || sampleError) && <p className="dash-load-error" role="alert">{error || sampleError}</p>}
+    {!error && !sampleError && !rows.length && <p className="dash-loading">
+      {session && samples.length ? 'Complete an iPad session to see its results.' : 'Loading session…'}
+    </p>}
+
+    <div id="session" className="dash-overview dash-session-overview">
+      <ProgressHistory history={history} />
+      {rows.length > 0 && <section className="dash-card dash-latest" aria-labelledby="session-heading">
+        <div className="dash-card-heading">
+          <h2 id="session-heading">{session.completed_at ? 'Latest session' : 'Example session'}</h2>
+          {reviewed < rows.length && <a className="dash-pill dash-change-pill"
+            href={pastSessionId ? `${recordPath}/sessions/current?review=pending#attempts` : '#attempts'}
+            onClick={() => { if (!pastSessionId) setPendingOnly(true) }}>{rows.length - reviewed} to review</a>}
+        </div>
+        <h3>Sunny Reef</h3>
+        {session.completed_at && <time dateTime={session.completed_at}>{new Date(session.completed_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
+        <dl className="dash-session-totals">
+          <div><dt>Prompts</dt><dd>{new Set(rows.map(({ sample }) => sample.target_word)).size}</dd></div>
+          <div><dt>Attempts</dt><dd>{rows.length}</dd></div>
+          <div><dt>Reviewed</dt><dd>{reviewed}</dd></div>
+        </dl>
+        <div className="dash-session-score" role="status">
+          <strong>{exact} / {rows.length}</strong>
+          <span>{reviewed ? 'Word matches' : 'Model word matches'}{unassessable > 0 && <small>{unassessable} unassessed</small>}</span>
+        </div>
+      </section>}
+    </div>
+
+    {attemptRows.length > 0 && <>
+      <section id="attempts" className="dash-card dash-attempts" aria-labelledby="attempts-heading">
+        <div className="dash-attempts-header">
+          <div><h2 id="attempts-heading">{historyIndex < 0 ? "Session attempts" : `Session ${historyIndex + 1} attempts`}</h2>{historyIndex < 0 && <span>Sunny Reef</span>}</div>
+          <div className="dash-attempt-filters" role="group" aria-label="Filter attempts">
+            {historyIndex >= 0 && <a className="dash-text-button" href={`${recordPath}/sessions/current#attempts`}>Current session</a>}
+            <button type="button" aria-pressed={!pendingOnly} onClick={() => setPendingOnly(false)}>All attempts ({attemptRows.length})</button>
+            <button type="button" aria-pressed={pendingOnly} onClick={() => setPendingOnly(true)}>Pending ({pendingAttempts.length})</button>
+          </div>
+        </div>
+        {playError && !editing && <p className="dash-load-error" role="alert">{playError}</p>}
+        <div className="dash-table-wrap"><table className="dash-results"><thead><tr><th>Word</th><th>Target</th><th>Transcription</th><th>Actions</th></tr></thead><tbody>
+          {!visibleAttempts.length && <tr><td colSpan="4">No pending attempts.</td></tr>}
+          {visibleAttempts.map(({ sample, result }) => {
+            const correction = result.clinician_transcription
+            const analysis = attemptAnalysis(result)
+            const alignment = analysis.alignment
+            const differences = alignment.filter(row => row.kind !== 'match')
+            const source = correction ? 'Clinician' : 'Model'
+            return <tr key={sample.id}>
+              <td><strong>{sample.target_word}</strong></td>
+              <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
+                alignment={alignment.filter(row => row.expected_phone != null)} /></td>
+              <td>
+                <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
+                  alignment={alignment.filter(row => row.recognized_phone != null)} />
+                <small className="dash-result-meta">{source}</small>
+                {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
+              </td>
+              <td><div className="dash-attempt-actions">
+                <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><img src={dashboardPlay} alt=""/></button>
+                <button className="dash-text-button" aria-label={`Edit transcription for ${sample.target_word}`} onClick={() => {
+                  setPlayError('')
+                  setEditing({ sample, result, key: sessionKey })
+                }}>Edit</button>
+              </div></td>
+            </tr>
+          })}
+        </tbody></table></div>
+      </section>
+    </>}
+
+    <div id="history" className="dash-overview dash-history-overview">
+      <section className="dash-card dash-attempts">
+        <div className="dash-attempts-header"><h2>Previous sessions</h2><span className="dash-pill">{history.length} sessions</span></div>
+        {historyError && <p className="dash-load-error" role="alert">Could not load recording history.</p>}
+        {history.length > 0 && <div className="dash-table-wrap"><table><thead><tr><th>Session</th><th>Attempts</th><th>Model matches</th><th>Analysis</th></tr></thead><tbody>
+          {history.map(({ id, attempts }, index) => <tr key={id}>
+            <td><strong>Session {index + 1}</strong></td>
+            <td>{attempts.length}</td>
+            <td>{attempts.filter(({ analysis }) => analysis.matches_target).length}/{attempts.length}</td>
+            <td><a className="dash-text-button" href={`${recordPath}/sessions/${encodeURIComponent(id)}#attempts`} aria-label={`Review session ${index + 1}`}>Review</a></td>
+          </tr>)}
+        </tbody></table></div>}
+      </section>
+    </div>
+    <section id="notes" className="dash-card dash-clinical-notes"><h2>Clinical notes</h2>{notes.map(note => <article key={note.id}><div><strong>{note.title}</strong><span>{note.author} · <time dateTime={note.createdAt}>{note.date}</time></span></div><p>{note.text}</p></article>)}</section>
+    {editing && <TranscriptionEditor sample={editing.sample} result={editing.result} patientName={patient.name}
+      sessionLabel={historyIndex < 0 ? 'Sunny Reef' : `Session ${historyIndex + 1}`}
       play={() => play(editing.sample)} playError={playError} onSave={saveTranscription}
       onClose={() => { setPlayError(''); setEditing(null) }} />}
-  </div>
+  </>
 }

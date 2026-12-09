@@ -1,0 +1,24 @@
+[
+  {
+    "id": "theo-rivera",
+    "name": "Theo Rivera",
+    "initials": "TR",
+    "age": 6,
+    "language": "English (US)",
+    "goals": [
+      { "id": "r-initial", "sound": "/ɹ/", "title": "Initial sounds in words", "target": 80 }
+    ],
+    "practice": { "words": ["rain", "ring", "rope"] }
+  },
+  {
+    "id": "ava-brooks",
+    "name": "Ava Brooks",
+    "initials": "AB",
+    "age": 8,
+    "language": "English (US)",
+    "goals": [
+      { "id": "l-initial", "sound": "/l/", "title": "Initial sounds in words", "target": 75 }
+    ],
+    "practice": { "words": ["leaf", "lake", "lamp"] }
+  }
+]
