@@ -45,20 +45,25 @@ function ProgressHistory({ history }) {
   </section>
 }
 
-function phoneText(phones, brackets = false) {
-  if (!phones?.length) return '—'
-  return brackets ? `[${phones.join(' ')}]` : `/${phones.join(' ')}/`
+function describeDifference(row) {
+  if (row.kind === 'substitution') return `[${row.recognized_phone}] for /${row.expected_phone}/`
+  if (row.kind === 'omission') return `Missing /${row.expected_phone}/`
+  return `Extra [${row.recognized_phone}]`
 }
 
-function differences(analysis) {
-  if (analysis?.status !== 'ok') return 'Could not assess'
-  const changes = analysis.alignment.filter(row => row.kind !== 'match')
-  if (!changes.length) return 'Sounds matched'
-  return changes.map(row => {
-    if (row.kind === 'substitution') return `${phoneText([row.expected_phone])} → [${row.recognized_phone}]`
-    if (row.kind === 'omission') return `Missing ${phoneText([row.expected_phone])}`
-    return `Extra [${row.recognized_phone}]`
-  }).join(' · ')
+function PhoneSequence({ phones, alignment, target = false }) {
+  if (!phones.length) return '—'
+  return <span className="dash-phone">
+    {target ? '/' : '['}
+    {phones.map((phone, index) => {
+      const row = alignment[index]
+      return <React.Fragment key={index}>
+        {index > 0 && ' '}
+        {row && row.kind !== 'match' ? <mark title={describeDifference(row)}>{phone}</mark> : phone}
+      </React.Fragment>
+    })}
+    {target ? '/' : ']'}
+  </span>
 }
 
 function attemptAnalysis(result) {
@@ -196,7 +201,7 @@ export default function SessionDashboard({ samples, sampleError }) {
           {rows.length > 0 && <section className="dash-card dash-latest" aria-labelledby="session-heading">
             <div className="dash-card-heading">
               <h2 id="session-heading">{session.completed_at ? 'Latest session' : 'Example session'}</h2>
-              {withChanges > 0 && <span className="dash-pill dash-change-pill">{withChanges} with changes</span>}
+              {withChanges > 0 && <span className="dash-pill dash-change-pill">{withChanges} with differences</span>}
             </div>
             <h3>Sunny Reef</h3>
             {session.completed_at && <time dateTime={session.completed_at}>{new Date(session.completed_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
@@ -214,17 +219,25 @@ export default function SessionDashboard({ samples, sampleError }) {
               {historyIndex >= 0 && <button className="dash-text-button" onClick={() => selectSession(null)}>Current session</button>}
             </div>
             {playError && !editing && <p className="dash-load-error" role="alert">{playError}</p>}
-            <div className="dash-table-wrap"><table><thead><tr><th>Word</th><th>Target phones</th><th>Model output</th><th>Comparison</th><th>Playback</th></tr></thead><tbody>
+            <div className="dash-table-wrap"><table className="dash-results"><thead><tr><th>Word</th><th>Target</th><th>Transcription</th><th>Actions</th></tr></thead><tbody>
               {attemptRows.map(({ sample, result }) => {
                 const correction = result.clinician_transcription
                 const analysis = attemptAnalysis(result)
+                const alignment = analysis.alignment
+                const differences = alignment.filter(row => row.kind !== 'match')
+                const summary = analysis.status !== 'ok' ? 'Unassessed' : analysis.matches_target ? 'Match' :
+                  `${differences.length} ${differences.length === 1 ? 'difference' : 'differences'}`
                 return <tr key={sample.id}>
                   <td><strong>{sample.target_word}</strong></td>
-                  <td className="dash-phone">{phoneText(result.analysis.expected_phones)}</td>
-                  <td className="dash-phone">{phoneText(result.recognition.recognized_phones, true)}</td>
-                  <td className="dash-differences">
-                    {analysis.matches_target ? <span className="dash-match">Match</span> : differences(analysis)}
-                    {correction && <small>Clinician transcription {phoneText(correction.phones, true)}</small>}
+                  <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
+                    alignment={alignment.filter(row => row.expected_phone != null)} /></td>
+                  <td>
+                    <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
+                      alignment={alignment.filter(row => row.recognized_phone != null)} />
+                    <small className="dash-result-meta">
+                      {correction ? 'Clinician' : 'Model'} · <span className={analysis.matches_target ? 'dash-match' : undefined}>{summary}</span>
+                    </small>
+                    {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
                   </td>
                   <td><div className="dash-attempt-actions">
                     <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg></button>

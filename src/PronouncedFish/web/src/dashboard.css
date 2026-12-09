@@ -30,7 +30,15 @@
 .dash-attempts th{padding:12px 16px;background:#f5f8fa;color:#788b9e;text-transform:uppercase;white-space:nowrap;font-size:10px;letter-spacing:.2px}
 .dash-attempts td{padding:11px 16px;border-bottom:1px solid #edf1f4;font-size:12px;vertical-align:middle}
 .dash-attempts td strong,.dash-attempts td small{display:block}.dash-attempts td small{margin-top:3px;color:var(--fish-muted);font-size:10px}
-.dash-phone{white-space:nowrap;font-family:'Segoe UI',Arial,sans-serif}.dash-differences{min-width:210px;line-height:1.4}
+.dash-results th:first-child{width:clamp(76px,13vw,160px)}
+.dash-results th:nth-child(2){width:clamp(94px,16vw,180px)}
+.dash-results th:last-child{width:1%}
+.dash-phone{white-space:nowrap;font:16px 'Segoe UI',Arial,sans-serif}
+.dash-phone mark{border-radius:3px;background:#fff0df;color:#653f24;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.dash-attempts td small.dash-result-meta{margin-top:5px;color:#50697b;font-size:11px}
+.dash-result-details{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dash-results tbody tr:hover{background:#f8fbfe}
+@media(max-width:650px){.dash-results th,.dash-results td{padding-inline:9px}}
 .dash-play{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1.5px solid var(--fish-blue);border-radius:50%;background:#fff;color:var(--fish-blue);vertical-align:middle}
 .dash-play svg{display:block;width:22px;height:22px;fill:currentColor}
 .dash-play:hover{background:#eaf3ff}
