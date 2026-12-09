@@ -75,7 +75,7 @@ function attemptAnalysis(result) {
   return result.clinician_transcription?.analysis ?? result.analysis
 }
 
-export default function SessionDashboard({ samples, sampleError, record, practiceHref, sessionId }) {
+export default function SessionDashboard({ samples, sampleError, record, sessionId }) {
   const { patient, notes } = record
   const recordPath = `/slp/clients/${patient.id}`
   const pastSessionId = sessionId === 'current' ? undefined : sessionId
@@ -199,11 +199,6 @@ export default function SessionDashboard({ samples, sampleError, record, practic
       <div><h1>{patient.name}</h1><p>Age {patient.age} · {patient.language}</p></div>
       <a className="dash-notes-link" href="#notes"><span><img src={dashboardNote} alt=""/></span>Session notes</a>
     </div>
-    <nav className="dash-tabs" aria-label={`${patient.name}’s record`}>
-      <a href="#session">Progress &amp; sessions</a>
-      <a href={practiceHref}>Practice plan</a>
-      <a href="#notes">Notes</a>
-    </nav>
     {(error || sampleError) && <p className="dash-load-error" role="alert">{error || sampleError}</p>}
     {!error && !sampleError && !rows.length && <p className="dash-loading">
       {session && samples.length ? 'Complete an iPad session to see its results.' : 'Loading session…'}
@@ -234,6 +229,10 @@ export default function SessionDashboard({ samples, sampleError, record, practic
 
     {attemptRows.length > 0 && <>
       <section id="attempts" className="dash-card dash-attempts" aria-labelledby="attempts-heading">
+        {historyIndex >= 0 && <nav className="workspace-session-breadcrumb" aria-label="Session breadcrumb">
+          <a href="#history">Previous sessions</a><span aria-hidden="true">›</span>
+          <span aria-current="location">Session {historyIndex + 1}</span>
+        </nav>}
         <div className="dash-attempts-header">
           <div><h2 id="attempts-heading">{historyIndex < 0 ? "Session attempts" : `Session ${historyIndex + 1} attempts`}</h2>{historyIndex < 0 && <span>Sunny Reef</span>}</div>
           <div className="dash-attempt-filters" role="group" aria-label="Filter attempts">

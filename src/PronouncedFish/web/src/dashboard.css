@@ -113,9 +113,6 @@
 .dash-nav-item{color:inherit;text-decoration:none}
 .dash-nav-item:hover{background:#eef5fb}
 .dash-nav-active{background:#e8f2ff;color:#175ebd;font-weight:700}
-.dash-tabs{display:flex;flex-wrap:wrap;gap:22px;margin:24px 0;border-bottom:1px solid var(--fish-line)}
-.dash-tabs a{padding:0 0 10px;color:#506779;text-decoration:none}
-.dash-tabs a:first-child{border-bottom:2px solid var(--fish-blue);color:#175ebd;font-weight:700}
 .dash-session-overview{align-items:start;gap:20px;margin-top:24px}
 .dash-session-overview + .dash-attempts{margin-top:24px}
 .dash-history,.dash-latest{padding:22px}

@@ -1,5 +1,28 @@
 .workspace-brand{color:inherit;text-decoration:none}
 .workspace-brand img{display:block;flex:none}
+.workspace-shell{grid-template-columns:228px minmax(0,1fr)}
+.workspace-shell .dash-sidebar{gap:22px;padding:26px 16px 24px;border-color:#e1e8ee}
+.workspace-shell .dash-brand{height:auto;padding:0;gap:6px;font-size:18px}
+.workspace-shell .dash-sidebar nav{padding:0}
+.workspace-shell .dash-nav-item{min-height:46px}
+.workspace-shell .dash-nav-item[aria-current]{background:#eaf3ff;color:#0758bf;font-weight:700}
+.workspace-shell .dash-nav-item:focus-visible{outline:2px solid #0758bf;outline-offset:1px}
+.workspace-shell .dash-nav-item>span{width:20px;height:20px}
+.workspace-shell .dash-clinician{padding:0}
+.workspace-shell .dash-clinician .dash-avatar{width:36px;height:36px;background:#eee9ff}
+.workspace-shell .dash-sidebar .workspace-record-nav{border-top:1px solid #e1e8ee;padding-top:14px}
+.workspace-record-nav p{padding-inline:12px;color:#526b80;font-size:12px;font-weight:700}
+.workspace-shell .workspace-history-link{min-height:40px;margin-left:43px;border-left:1px solid #d9e5ef;padding:8px 4px 8px 10px;font-size:13px}
+.workspace-notes-icon img{position:absolute;top:0;right:0}
+.workspace-shell .dash-profile + .dash-session-overview{margin-top:24px}
+.workspace-session-breadcrumb{display:flex;gap:8px;padding:13px 20px 0;color:#526b80;font-size:12px}
+.workspace-session-breadcrumb a{color:#0758bf}
+.workspace-session-breadcrumb + .dash-attempts-header{padding-top:8px}
+@media(max-width:950px){
+  .workspace-shell{grid-template-columns:200px minmax(0,1fr)}
+  .workspace-shell .dash-sidebar{padding-inline:12px}
+  .workspace-shell .dash-brand{font-size:16px}
+}
 .workspace-breadcrumb{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;color:#526b80;font-size:13px}
 .workspace-breadcrumb a,.caseload-record-link{color:#0758bf}
 .workspace-title{font-size:30px;font-weight:750}

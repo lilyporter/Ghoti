@@ -3,6 +3,8 @@ import SessionDashboard from './SessionDashboard'
 import PracticePlan from './PracticePlan'
 import caseloadIcon from './assets/caseload.svg'
 import sessionIcon from './assets/session.svg'
+import practiceIcon from './assets/practice.svg'
+import notesIcon from './assets/notes.svg'
 import brandIcon from './assets/workspace-brand.svg'
 import peopleIcon from './assets/caseload-children.svg'
 import sessionsIcon from './assets/caseload-sessions.svg'
@@ -19,16 +21,40 @@ const clients = [maya, ...caseload.map(({ goals, practice, ...patient }) => ({ p
 const dateOptions = { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }
 const clientPath = patient => `/slp/clients/${patient.id}`
 
-function WorkspaceSidebar({ sessionsPage, inRecord }) {
+function WorkspaceSidebar({ sessionsPage, record, practicePage, sessionId }) {
   const { clinician } = maya
+  const [hash, setHash] = useState(() => window.location.hash)
+  useEffect(() => {
+    const update = () => setHash(window.location.hash)
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  const path = record && clientPath(record.patient)
+  const hasRecordings = record?.patient.id === maya.patient.id
+  const section = practicePage ? 'practice' : hash === '#notes' ? 'notes' : hash === '#history' || (sessionId && sessionId !== 'current') ? 'history' : 'record'
+  const current = key => section === key ? 'location' : undefined
   return <aside className="dash-sidebar">
     <a className="dash-brand workspace-brand" href="/slp"><img src={brandIcon} alt="" />PronouncedFish</a>
     <nav aria-label="Clinician workspace">
       <a className={`dash-nav-item${sessionsPage ? '' : ' dash-nav-active'}`} href="/slp"
-        aria-current={sessionsPage ? undefined : inRecord ? 'location' : 'page'}><span><img src={caseloadIcon} alt="" /></span>Caseload</a>
+        aria-current={sessionsPage ? undefined : record ? 'location' : 'page'}><span><img src={caseloadIcon} alt="" /></span>Caseload</a>
       <a className={`dash-nav-item${sessionsPage ? ' dash-nav-active' : ''}`} href="/slp/sessions"
         aria-current={sessionsPage ? 'page' : undefined}><span><img src={sessionIcon} alt="" /></span>Sessions</a>
     </nav>
+    {record && <nav className="workspace-record-nav" aria-label={`${record.patient.name}’s record`}>
+      <p>{record.patient.name}</p>
+      <a className="dash-nav-item" href={practicePage || sessionId ? path : '#patient'} aria-current={current('record')}>
+        <span><img src={sessionIcon} alt="" /></span>{hasRecordings ? 'Progress & sessions' : 'Client record'}
+      </a>
+      {hasRecordings && <a className="dash-nav-item workspace-history-link" href={practicePage ? `${path}#history` : '#history'}
+        aria-current={current('history')}>Previous sessions</a>}
+      <a className="dash-nav-item" href={`${path}/practice`} aria-current={current('practice')}>
+        <span><img src={practiceIcon} alt="" /></span>Practice plan
+      </a>
+      {hasRecordings && <a className="dash-nav-item" href={practicePage ? `${path}#notes` : '#notes'} aria-current={current('notes')}>
+        <span className="workspace-notes-icon"><img src={notesIcon} alt="" /></span>Clinical notes
+      </a>}
+    </nav>}
     <div className="dash-clinician"><span className="dash-avatar small" aria-hidden="true">{clinician.initials}</span>
       <span><strong>{clinician.name}, {clinician.credential}</strong><small>{clinician.role}</small></span>
     </div>
@@ -128,7 +154,7 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
   const pageLabel = record ? practicePage ? 'Practice plan' : 'Client record' : sessionsPage ? 'Sessions' : 'Caseload'
 
   return <div className="dashboard workspace-shell">
-    <WorkspaceSidebar sessionsPage={sessionsPage} inRecord={Boolean(record)} />
+    <WorkspaceSidebar sessionsPage={sessionsPage} record={record} practicePage={practicePage} sessionId={sessionId} />
     <div className="dash-main-area">
       <header className="dash-workspace-header">
         <span>{pageLabel}</span>{record && <span>{record.patient.language}</span>}
@@ -144,10 +170,10 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
           </nav>
           {practicePage ? <PracticePlan key={record.patient.id} patient={record.patient} goals={record.goals} practice={record.practice} />
             : hasRecordings ? <SessionDashboard samples={samples} sampleError={sampleError} record={record}
-              practiceHref={`${clientPath(record.patient)}/practice`} sessionId={sessionId} />
+              sessionId={sessionId} />
               : sessionId ? <section className="dash-card caseload-empty"><h1>{record.patient.name}</h1>
                 <p>Session unavailable.</p><a href={clientPath(record.patient)}>Back to client record</a></section> : <>
-                <div className="dash-profile">
+                <div className="dash-profile" id="patient">
                   <span className="dash-avatar" aria-hidden="true">{record.patient.initials}</span>
                   <div><h1>{record.patient.name}</h1><p>Age {record.patient.age} · {record.patient.language}</p></div>
                   <a className="dash-notes-link" href={`${clientPath(record.patient)}/practice`}>Practice plan</a>
