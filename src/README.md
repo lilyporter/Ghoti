@@ -90,8 +90,8 @@ npm --prefix PronouncedFish/web run dev
 ```
 
 On `/slp`, use **Edit** beside an attempt to replay the recording and correct
-its transcription. Click an IPA symbol, type its QWERTY shortcut followed by
-Space or Enter, or paste space-separated IPA. The saved clinician transcription
+its transcription. Type or click a key to enter IPA at the cursor. Use Shift
+for more symbols, or paste IPA directly. The saved clinician transcription
 updates the comparison and the original model output stays visible.
 
 ## Sources

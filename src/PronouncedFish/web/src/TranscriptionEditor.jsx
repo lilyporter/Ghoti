@@ -1,31 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-const shortcuts = {
-  p: 'p', b: 'b', t: 't', d: 'd', k: 'k', g: 'ɡ',
-  f: 'f', v: 'v', s: 's', z: 'z', h: 'h', j: 'd͡ʒ', m: 'm', n: 'n',
-  l: 'l', r: 'ɹ', y: 'j', w: 'w', q: 'ʔ', e: 'e', o: 'o',
-  th: 'θ', dh: 'ð', sh: 'ʃ', zh: 'ʒ', ch: 't͡ʃ', ng: 'ŋ', wh: 'ʍ', tt: 'ɾ',
-  ee: 'i', ih: 'ɪ', eh: 'ɛ', ae: 'æ', ah: 'ʌ', uh: 'ə', aa: 'ɑ', aw: 'ɔ',
-  uu: 'ʊ', oo: 'u', er: 'ɝ', ur: 'ɚ', ey: 'e͡ɪ', ay: 'a͡ɪ', oy: 'ɔ͡ɪ',
-  ow: 'a͡ʊ', oh: 'o͡ʊ',
+const rows = [
+  { q: ['ʔ', 'e'], w: ['w', 'ʍ'], e: ['ɛ', 'e͡ɪ'], r: ['ɹ', 'ɝ'], t: ['t', 'θ'],
+    y: ['j', 'a͡ɪ'], u: ['ʊ', 'u'], i: ['ɪ', 'i'], o: ['ɔ', 'o͡ʊ'], p: ['p', 'o'] },
+  { a: ['ɑ', 'æ'], s: ['s', 'ʃ'], d: ['d', 'ð'], f: ['f', 'ɾ'], g: ['ɡ'], h: ['h', 'ɚ'],
+    j: ['d͡ʒ'], k: ['k'], l: ['l'] },
+  { z: ['z', 'ʒ'], x: ['ə', 'ʌ'], c: ['t͡ʃ'], v: ['v', 'a͡ʊ'], b: ['b'], n: ['n', 'ŋ'], m: ['m', 'ɔ͡ɪ'] },
+]
+const keymap = Object.assign({}, ...rows)
+const segment = String.raw`(?=\p{L})\P{Lm}(?:(?![\u035c\u0361])[\p{M}\p{Lm}])*`
+const ipaPhone = new RegExp(`${segment}(?:[\u035c\u0361]${segment})*`, 'gu')
+const ipaToken = /^\p{L}[\p{L}\p{M}]{0,23}$/u
+
+function unwrap(text) {
+  return text.trim().replace(/^(?:\[(.*)\]|\/(.*)\/)$/s, '$1$2')
 }
-const qwertyRows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(row =>
-  Array.from(row, letter => ({
-    letter,
-    options: Object.entries(shortcuts).filter(([shortcut]) => shortcut.startsWith(letter)),
-  })),
-)
-const ipaPhone = /^\p{L}[\p{L}\p{M}]{0,23}$/u
 
 export default function TranscriptionEditor({ sample, result, play, playError, onSave, onClose }) {
   const dialog = useRef(null)
   const entry = useRef(null)
-  const [phones, setPhones] = useState(result.clinician_transcription?.phones ?? result.recognition.recognized_phones)
-  const [selection, setSelection] = useState(null)
-  const [input, setInput] = useState('')
+  const [shiftHeld, setShiftHeld] = useState(false)
+  const [shiftOnce, setShiftOnce] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const model = result.recognition.recognized_phones
+  const original = result.clinician_transcription?.phones ?? model
+  const compact = original.join('')
+  const segments = compact.match(ipaPhone) ?? []
+  const initial = segments.length === original.length && segments.every((phone, index) => phone === original[index])
+    ? compact : original.join(' ')
+  const shifted = shiftHeld || shiftOnce
 
   useEffect(() => {
     const element = dialog.current
@@ -34,47 +38,62 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
     return () => element.close()
   }, [])
 
-  function choose(index, replace) {
-    setSelection({ index, replace })
-    entry.current.focus()
-  }
-
-  function insert(tokens) {
-    const index = selection?.index ?? phones.length
-    const end = index + (selection?.replace ? 1 : 0)
-    setPhones([...phones.slice(0, index), ...tokens, ...phones.slice(end)])
-    setSelection(null)
+  function replaceSelection(text) {
+    const input = entry.current
+    input.focus()
+    // Use the browser's edit history for virtual and mapped keys.
+    if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) {
+      input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end')
+    }
     setError('')
-    setInput('')
-    entry.current.focus()
   }
 
-  function remove() {
-    setPhones(phones.filter((_, index) => index !== selection.index))
-    setSelection(null)
-    entry.current.focus()
+  function erase(backward) {
+    const input = entry.current
+    const { value, selectionStart: start, selectionEnd: end } = input
+    if (start === end) {
+      if (backward ? start === 0 : end === value.length) return
+      const unit = Array.from(value.matchAll(ipaPhone)).find(phone =>
+        backward ? phone.index + phone[0].length === start : phone.index === end,
+      )
+      const adjacent = backward ? Array.from(value.slice(0, start)).at(-1) : Array.from(value.slice(end))[0]
+      const length = unit?.[0].length ?? adjacent.length
+      input.setSelectionRange(backward ? start - length : start, backward ? end : end + length)
+    }
+    replaceSelection('')
   }
 
-  function commitInput(event) {
-    if (event.nativeEvent.isComposing || ![' ', 'Enter'].includes(event.key)) return
-    event.preventDefault()
-    if (!input) return
-    const phone = Object.hasOwn(shortcuts, input.toLowerCase()) ? shortcuts[input.toLowerCase()] : null
-    if (phone) insert([phone])
-    else setError('Choose a shortcut from the IPA keyboard.')
+  function typeKey(letter, useShift) {
+    const [base, alternative] = keymap[letter]
+    replaceSelection(useShift && alternative ? alternative : base)
+    setShiftOnce(false)
   }
 
-  function paste(event) {
-    event.preventDefault()
-    const tokens = event.clipboardData.getData('text').trim().replace(/^(?:\[(.*)\]|\/(.*)\/)$/s, '$1$2').trim().split(/\s+/)
-    if (tokens.every(phone => ipaPhone.test(phone))) insert(tokens)
-    else setError('Paste space-separated IPA phones.')
+  function handleInputKey(event) {
+    if (event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      entry.current.form.requestSubmit()
+      return
+    }
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault()
+      erase(event.key === 'Backspace')
+      return
+    }
+    const letter = event.key.toLowerCase()
+    if (Object.hasOwn(keymap, letter)) {
+      event.preventDefault()
+      typeKey(letter, event.shiftKey || shiftOnce)
+    }
   }
 
   async function save(event) {
     event.preventDefault()
-    if (input) {
-      setError('Press Space or Enter to add the shortcut before saving.')
+    const chunks = unwrap(entry.current.value).match(/\S+/g) ?? []
+    const phones = chunks.flatMap(chunk => original.includes(chunk) ? [chunk] : chunk.match(ipaPhone) ?? [])
+    if (phones.join('') !== chunks.join('') || phones.some(phone => !ipaToken.test(phone))) {
+      setError('Check the IPA symbols in the transcription.')
       entry.current.focus()
       return
     }
@@ -89,57 +108,62 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
     }
   }
 
-  return <dialog className="ipa-editor" ref={dialog} aria-labelledby="ipa-editor-title" onCancel={event => {
-    event.preventDefault()
-    if (!saving) onClose()
-  }}>
+  return <dialog className="ipa-editor" ref={dialog} aria-labelledby="ipa-editor-title"
+    onKeyDown={event => { if (event.key === 'Shift') setShiftHeld(true) }}
+    onKeyUp={event => { if (event.key === 'Shift') setShiftHeld(false) }}
+    onBlur={() => setShiftHeld(false)}
+    onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={save}>
       <header className="ipa-editor-header">
-        <div>
-          <h2 id="ipa-editor-title">Edit transcription · {sample.target_word}</h2>
-          <p>Target <span>/{result.analysis.expected_phones.join(' ')}/</span> · Model <span>{model.length ? `[${model.join(' ')}]` : '—'}</span></p>
-        </div>
-        <button type="button" className="dash-text-button" onClick={play}>Play recording</button>
+        <h2 id="ipa-editor-title">Edit transcription <span>· {sample.target_word}</span></h2>
+        <button type="button" className="ipa-play" onClick={play}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg>
+          Play recording
+        </button>
       </header>
+      <dl className="ipa-reference">
+        <div><dt>Target</dt><dd>/{result.analysis.expected_phones.join('')}/</dd></div>
+        <div><dt>Model output</dt><dd>{model.length ? `[${model.join('')}]` : '—'}</dd></div>
+      </dl>
       {playError && <p className="ipa-error" role="alert">{playError}</p>}
-      <fieldset disabled={saving}>
-        <legend>Clinician transcription</legend>
-        <div className="ipa-phones">
-          {phones.map((phone, index) => <button type="button" key={index} className="ipa-phone"
-            aria-label={`Phone ${index + 1}, ${phone}`} aria-pressed={selection?.index === index}
-            onClick={() => choose(index, true)}>{phone}</button>)}
-        </div>
-        <div className="ipa-actions">
-          {selection?.replace && <>
-            <button type="button" className="dash-text-button" onClick={() => choose(selection.index, false)}>Insert before</button>
-            <button type="button" className="dash-text-button" onClick={remove}>Delete phone</button>
-          </>}
-          {selection && <button type="button" className="dash-text-button" onClick={() => {
-            setSelection(null)
-            entry.current.focus()
-          }}>Append instead</button>}
-        </div>
-        <label className="ipa-entry">
-          {selection ? `${selection.replace ? 'Replace' : 'Insert before'} [${phones[selection.index]}]` : 'Add a phone'}
-          <input ref={entry} value={input} onChange={event => setInput(event.target.value)} onKeyDown={commitInput}
-            onPaste={paste} spellCheck={false} autoComplete="off" autoCapitalize="off" aria-describedby="ipa-hint" />
-        </label>
-        <p className="ipa-hint" id="ipa-hint">Type a shortcut and press Space or Enter, click a symbol, or paste space-separated IPA.</p>
-        <div className="ipa-keyboard" role="group" aria-label="QWERTY IPA shortcuts">
-          {qwertyRows.map(row => <div className="ipa-key-row" key={row[0].letter}>
-            {row.map(({ letter, options }) => <div className="ipa-key" key={letter}
-              data-active={input.toLowerCase().startsWith(letter)} data-dense={options.length > 3}>
-              <kbd className="ipa-key-letter">{letter.toUpperCase()}</kbd>
-              {options.map(([shortcut, phone]) => <button type="button" key={shortcut} onClick={() => insert([phone])}>
-                <span>{phone}</span><kbd>{shortcut}</kbd>
-              </button>)}
-            </div>)}
+      <label className="ipa-entry" htmlFor="ipa-transcription">Clinician transcription</label>
+      <input id="ipa-transcription" className="ipa-transcription" ref={entry} defaultValue={initial}
+        onKeyDown={handleInputKey} onChange={() => setError('')} disabled={saving}
+        onPaste={event => {
+          event.preventDefault()
+          replaceSelection(unwrap(event.clipboardData.getData('text')))
+        }}
+        spellCheck={false} autoComplete="off" autoCapitalize="off" inputMode="none"
+        aria-describedby="ipa-hint" />
+      {error && <p className="ipa-error" role="alert">{error}</p>}
+      <div className="ipa-keyboard-top">
+        <h3>IPA keyboard</h3>
+        <p id="ipa-hint">Type or click a key. Use Shift for more symbols.</p>
+      </div>
+      <fieldset className="ipa-keyboard" aria-label="IPA keyboard" disabled={saving}>
+        <div className="ipa-keyboard-body" onMouseDown={event => event.preventDefault()}>
+          {rows.map((row, index) => <div className="ipa-key-row" key={index}>
+            {index === 2 && <button type="button" className="ipa-key ipa-modifier ipa-shift"
+              aria-label="Shift for more IPA symbols" aria-pressed={shifted}
+              onClick={() => setShiftOnce(!shiftOnce)}>⇧ Shift</button>}
+            {Object.entries(row).map(([letter, [base, alternative]]) => {
+              const phone = shifted && alternative ? alternative : base
+              return <button type="button" className="ipa-key" key={letter}
+                aria-label={`${letter.toUpperCase()}, ${phone}`} onClick={() => typeKey(letter, shifted)}>
+                <kbd>{letter.toUpperCase()}</kbd><span>{phone}</span>
+              </button>
+            })}
+            {index === 0 && <button type="button" className="ipa-key ipa-modifier ipa-backspace"
+              aria-label="Backspace" onClick={() => erase(true)}>⌫</button>}
           </div>)}
+          <div className="ipa-key-row ipa-space-row">
+            <button type="button" className="ipa-key ipa-modifier ipa-space"
+              onClick={() => replaceSelection(' ')}>Space</button>
+          </div>
         </div>
       </fieldset>
-      {error && <p className="ipa-error" role="alert">{error}</p>}
       <footer className="ipa-editor-footer">
-        <button type="button" className="dash-text-button" onClick={onClose} disabled={saving}>Cancel</button>
+        <button type="button" className="ipa-cancel" onClick={onClose} disabled={saving}>Cancel</button>
         <button type="submit" className="ipa-save" disabled={saving}>{saving ? 'Saving…' : 'Save transcription'}</button>
       </footer>
     </form>
