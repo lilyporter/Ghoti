@@ -111,15 +111,11 @@ function App() {
   if (/^\/slp(?:\/|$)/.test(window.location.pathname)) return <ClinicianWorkspace samples={samples} sampleError={sampleError} />
 
   return <div className="app">
-    <header className="topbar">
-      <div className="brand"><img src={childBrand} alt="" /><span>PronouncedFish</span></div>
-      <span className="header-caption">Sunny Reef
-        {screen === 'journey' && sample && <span className="header-count"> · Picture {index + 1} of {samples.length}</span>}
-      </span>
-    </header>
-
     {screen === 'journey' && <main className="practice-screen">
-      <h1>What do you see?</h1>
+      <header className="child-prompt-heading">
+        <div><img src={childBrand} alt="" /><h1>What do you see?</h1></div>
+        {sample && <span className="picture-progress" role="status">Picture {index + 1} of {samples.length}</span>}
+      </header>
       <div className="practice-layout">
         <div className="picture-card">{sample ? <WordArt word={sample.target_word} /> : <div className="picture-loading">Loading pictures…</div>}</div>
         <div className="interaction">
