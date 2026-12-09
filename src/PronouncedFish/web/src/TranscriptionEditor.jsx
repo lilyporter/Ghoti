@@ -16,6 +16,13 @@ function unwrap(text) {
   return text.trim().replace(/^(?:\[(.*)\]|\/(.*)\/)$/s, '$1$2')
 }
 
+function formatTranscription(phones) {
+  const compact = phones.join('')
+  const segments = compact.match(ipaPhone) ?? []
+  return segments.length === phones.length && segments.every((phone, index) => phone === phones[index])
+    ? compact : phones.join(' ')
+}
+
 export default function TranscriptionEditor({ sample, result, play, playError, onSave, onClose }) {
   const dialog = useRef(null)
   const entry = useRef(null)
@@ -23,12 +30,9 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
   const [shiftOnce, setShiftOnce] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [restorePending, setRestorePending] = useState(false)
   const model = result.recognition.recognized_phones
   const original = result.clinician_transcription?.phones ?? model
-  const compact = original.join('')
-  const segments = compact.match(ipaPhone) ?? []
-  const initial = segments.length === original.length && segments.every((phone, index) => phone === original[index])
-    ? compact : original.join(' ')
   const shifted = shiftHeld || shiftOnce
 
   useEffect(() => {
@@ -38,6 +42,11 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
     return () => element.close()
   }, [])
 
+  function transcriptionChanged() {
+    setError('')
+    setRestorePending(false)
+  }
+
   function replaceSelection(text) {
     const input = entry.current
     input.focus()
@@ -45,7 +54,14 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
     if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) {
       input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end')
     }
-    setError('')
+    transcriptionChanged()
+  }
+
+  function previewRestore() {
+    entry.current.select()
+    replaceSelection(formatTranscription(model))
+    setShiftOnce(false)
+    setRestorePending(true)
   }
 
   function erase(backward) {
@@ -90,12 +106,15 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
 
   async function save(event) {
     event.preventDefault()
-    const chunks = unwrap(entry.current.value).match(/\S+/g) ?? []
-    const phones = chunks.flatMap(chunk => original.includes(chunk) ? [chunk] : chunk.match(ipaPhone) ?? [])
-    if (phones.join('') !== chunks.join('') || phones.some(phone => !ipaToken.test(phone))) {
-      setError('Check the IPA symbols in the transcription.')
-      entry.current.focus()
-      return
+    let phones = null
+    if (!restorePending) {
+      const chunks = unwrap(entry.current.value).match(/\S+/g) ?? []
+      phones = chunks.flatMap(chunk => original.includes(chunk) || model.includes(chunk) ? [chunk] : chunk.match(ipaPhone) ?? [])
+      if (phones.join('') !== chunks.join('') || phones.some(phone => !ipaToken.test(phone))) {
+        setError('Check the IPA symbols in the transcription.')
+        entry.current.focus()
+        return
+      }
     }
     setSaving(true)
     setError('')
@@ -126,9 +145,13 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
         <div><dt>Model output</dt><dd>{model.length ? `[${model.join('')}]` : '—'}</dd></div>
       </dl>
       {playError && <p className="ipa-error" role="alert">{playError}</p>}
-      <label className="ipa-entry" htmlFor="ipa-transcription">Clinician transcription</label>
-      <input id="ipa-transcription" className="ipa-transcription" ref={entry} defaultValue={initial}
-        onKeyDown={handleInputKey} onChange={() => setError('')} disabled={saving}
+      <div className="ipa-entry-row">
+        <label className="ipa-entry" htmlFor="ipa-transcription">Clinician transcription</label>
+        {result.clinician_transcription && <button type="button" className="dash-text-button"
+          onClick={previewRestore} disabled={saving}>Restore model output</button>}
+      </div>
+      <input id="ipa-transcription" className="ipa-transcription" ref={entry} defaultValue={formatTranscription(original)}
+        onKeyDown={handleInputKey} onChange={transcriptionChanged} disabled={saving}
         onPaste={event => {
           event.preventDefault()
           replaceSelection(unwrap(event.clipboardData.getData('text')))
@@ -167,7 +190,9 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
       </fieldset>
       <footer className="ipa-editor-footer">
         <button type="button" className="ipa-cancel" onClick={onClose} disabled={saving}>Cancel</button>
-        <button type="submit" className="ipa-save" disabled={saving}>{saving ? 'Saving…' : 'Save transcription'}</button>
+        <button type="submit" className="ipa-save" disabled={saving}>
+          {saving ? 'Saving…' : restorePending ? 'Save and restore' : 'Save transcription'}
+        </button>
       </footer>
     </form>
   </dialog>

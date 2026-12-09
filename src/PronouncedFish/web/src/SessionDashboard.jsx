@@ -161,7 +161,7 @@ export default function SessionDashboard({ samples, sampleError }) {
     if (!response?.ok) {
       if (response?.status === 409) throw Error('A newer session is available. Reopen the attempt to edit it.')
       if (response?.status === 422) throw Error('Use up to 100 IPA phones, each no longer than 24 characters.')
-      throw Error('Could not save the transcription.')
+      throw Error(phones === null ? 'Could not restore the model output.' : 'Could not save the transcription.')
     }
     const correction = await response.json()
     const update = result => result.sample_id === sample.id ? { ...result, clinician_transcription: correction } : result
@@ -225,8 +225,7 @@ export default function SessionDashboard({ samples, sampleError }) {
                 const analysis = attemptAnalysis(result)
                 const alignment = analysis.alignment
                 const differences = alignment.filter(row => row.kind !== 'match')
-                const summary = analysis.status !== 'ok' ? 'Unassessed' : analysis.matches_target ? 'Match' :
-                  `${differences.length} ${differences.length === 1 ? 'difference' : 'differences'}`
+                const source = correction ? 'Clinician' : 'Model'
                 return <tr key={sample.id}>
                   <td><strong>{sample.target_word}</strong></td>
                   <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
@@ -234,9 +233,7 @@ export default function SessionDashboard({ samples, sampleError }) {
                   <td>
                     <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
                       alignment={alignment.filter(row => row.recognized_phone != null)} />
-                    <small className="dash-result-meta">
-                      {correction ? 'Clinician' : 'Model'} · <span className={analysis.matches_target ? 'dash-match' : undefined}>{summary}</span>
-                    </small>
+                    <small className="dash-result-meta">{source}</small>
                     {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
                   </td>
                   <td><div className="dash-attempt-actions">

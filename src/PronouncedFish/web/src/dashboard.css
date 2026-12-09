@@ -57,7 +57,8 @@
 .ipa-reference div{display:flex;align-items:baseline;gap:7px}
 .ipa-reference dt{color:#526b80;font-size:12px;font-weight:600}
 .ipa-reference dd{margin:0;font:16px 'Segoe UI',Arial,sans-serif}
-.ipa-entry{display:block;margin-bottom:7px;font-size:13px;font-weight:700}
+.ipa-entry-row{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-bottom:7px;font-size:13px}
+.ipa-entry{font-weight:700}
 .ipa-transcription{display:block;width:100%;min-height:58px;padding:9px 13px;border:1px solid #9cb3c9;border-radius:10px;background:#fff;color:#133450;font:27px 'Segoe UI',Arial,sans-serif;letter-spacing:.02em}
 .ipa-transcription:focus{outline:2px solid var(--fish-blue);outline-offset:1px}
 .ipa-keyboard-top{margin:16px 0 8px}
@@ -112,7 +113,6 @@
 .dash-session-score strong{font-size:25px;color:#175ebd;white-space:nowrap}
 .dash-session-score small{display:block;color:var(--fish-muted)}
 .dash-home-practice h3{margin:20px 0 6px;font-size:14px}
-.dash-match{color:#356b58}
 .dash-text-button{padding:0;border:0;background:none;color:#0758bf;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:950px){.dashboard{grid-template-columns:190px minmax(0,1fr)}.dash-nav-item{font-size:13px;gap:8px;padding:8px}}
 @media(max-width:650px){.dash-sidebar nav{flex-wrap:wrap}}

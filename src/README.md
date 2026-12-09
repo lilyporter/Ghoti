@@ -92,7 +92,8 @@ npm --prefix PronouncedFish/web run dev
 On `/slp`, use **Edit** beside an attempt to replay the recording and correct
 its transcription. Type or click a key to enter IPA at the cursor. Use Shift
 for more symbols, or paste IPA directly. The saved clinician transcription
-updates the comparison and the original model output stays visible.
+updates the comparison and the original model output stays visible. Use
+**Restore model output** and save to clear a previous correction.
 
 ## Sources
 

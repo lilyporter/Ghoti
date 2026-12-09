@@ -60,12 +60,12 @@ class SavedAttempt(BaseModel):
 
 class ClinicianTranscription(BaseModel):
     session_key: str = Field(min_length=1, max_length=100)
-    phones: list[str] = Field(max_length=100)
+    phones: Optional[list[str]] = Field(max_length=100)
 
     @field_validator("phones")
     @classmethod
-    def validate_phones(cls, phones: list[str]) -> list[str]:
-        if any(
+    def validate_phones(cls, phones: Optional[list[str]]) -> Optional[list[str]]:
+        if phones is not None and any(
             not 1 <= len(phone) <= 24
             or not phone[0].isalpha()
             or any(category(char)[0] not in "LM" for char in phone)
@@ -213,6 +213,16 @@ def save_transcription(sample_id: str, transcription: ClinicianTranscription):
             raise HTTPException(status_code=404, detail="Attempt is unavailable.")
 
         phones = transcription.phones
+        transcriptions = _read_json(TRANSCRIPTIONS, {})
+        if phones is None:
+            corrections = transcriptions.get(key, {})
+            if sample_id in corrections:
+                del corrections[sample_id]
+                if not corrections:
+                    del transcriptions[key]
+                _write_json(TRANSCRIPTIONS, transcriptions, "Could not restore the model output.")
+            return None
+
         correction = {
             "phones": phones,
             "analysis": analyze(
@@ -220,7 +230,6 @@ def save_transcription(sample_id: str, transcription: ClinicianTranscription):
                 attempt["analysis"]["expected_phones"],
             ),
         }
-        transcriptions = _read_json(TRANSCRIPTIONS, {})
         transcriptions.setdefault(key, {})[sample_id] = correction
         _write_json(TRANSCRIPTIONS, transcriptions, "Could not save the transcription.")
     return correction
