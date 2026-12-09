@@ -8,40 +8,52 @@ import caseloadIcon from './assets/caseload.svg'
 import sessionIcon from './assets/session.svg'
 import practiceIcon from './assets/practice.svg'
 import notesIcon from './assets/notes.svg'
+import dashboardNote from './assets/dashboard-note.svg'
+import dashboardPlay from './assets/dashboard-play.svg'
 
 function ProgressHistory({ history }) {
-  const series = ['Initial', 'Final'].map((position, seriesIndex) => ({
+  const [positionFilter, setPositionFilter] = useState('all')
+  const series = ['Initial', 'Final'].filter(position => positionFilter === 'all' || position === positionFilter).map(position => ({
     position,
-    color: seriesIndex === 0 ? '#1473e6' : '#27866d',
+    color: position === 'Initial' ? '#1672e8' : '#33866b',
     points: history.map(({ attempts }, index) => {
       const tokens = attempts.flatMap(({ analysis }) => {
         if (analysis.status !== 'ok') return []
-        const targetIndex = seriesIndex === 0 ? 0 : analysis.expected_phones.length - 1
+        const targetIndex = position === 'Initial' ? 0 : analysis.expected_phones.length - 1
         return analysis.alignment.filter(token => token.expected_index === targetIndex && token.expected_phone === 's')
       })
       const matched = tokens.filter(token => token.kind === 'match').length
       return {
-        x: 50 + index * 490 / Math.max(1, history.length - 1),
-        y: tokens.length ? 180 - 160 * matched / tokens.length : null,
+        x: 44 + index * 640 / Math.max(1, history.length - 1),
+        y: tokens.length ? 170 - 160 * matched / tokens.length : null,
         matched,
         total: tokens.length,
       }
     }),
   }))
   return <section className="dash-card dash-history">
-    <div className="dash-card-heading"><div><h2>Sound-level trends</h2><p>Pasketti target matches · Penney recording sessions</p></div><span className="dash-pill">/s/</span></div>
-    {history.length ? <svg className="dash-history-chart" viewBox="0 0 580 220" role="img" aria-labelledby="trend-title">
+    <div className="dash-card-heading dash-trend-heading">
+      <div><h2>Sound-level trends</h2><p>Model target matches · Previous sessions</p></div>
+      <div className="dash-trend-filters">
+        <span className="dash-trend-sound">/s/</span>
+        <select aria-label="Sound position" value={positionFilter} onChange={event => setPositionFilter(event.target.value)} disabled={!history.length}>
+          <option value="all">All positions</option><option>Initial</option><option>Final</option>
+        </select>
+      </div>
+    </div>
+    {history.length ? <svg className="dash-history-chart" viewBox="0 0 706 206" role="img" aria-labelledby="trend-title">
       <title id="trend-title">{series.map(({ position, points }) => position + ' /s/: ' + points.map(({ matched, total }) => matched + ' of ' + total).join(', ')).join('. ')}</title>
-      {[0, 25, 50, 75, 100].map(value => <g key={value}><text x="0" y={184 - value * 1.6}>{value}%</text><line x1="50" x2="540" y1={180 - value * 1.6} y2={180 - value * 1.6}/></g>)}
+      {[0, 25, 50, 75, 100].map(value => <g key={value}><text x="0" y={174 - value * 1.6}>{value}%</text><line x1="40" x2="706" y1={170 - value * 1.6} y2={170 - value * 1.6}/></g>)}
       {series.map(({ position, color, points }) => <g key={position}>
         {points.map(({ x, y, matched, total }, index) => y !== null && <g key={history[index].id}>
           {index > 0 && points[index - 1].y !== null && <path d={`M${points[index - 1].x},${points[index - 1].y} L${x},${y}`} fill="none" stroke={color} strokeWidth="2" strokeDasharray={position === 'Final' ? '6 4' : undefined}/>}
           <circle cx={x} cy={y} r="4" fill={color}><title>{position} /s/ · {matched}/{total} matched</title></circle>
         </g>)}
       </g>)}
-      {history.map(({ id }, index) => <text key={id} x={series[0].points[index].x} y="208" textAnchor="middle">Session {index + 1}</text>)}
+      {history.map(({ id }, index) => <text key={id} x={series[0].points[index].x} y="196" textAnchor="middle">Session {index + 1}</text>)}
     </svg> : <p className="dash-loading">No recording history available.</p>}
-    <div className="dash-legend"><span><i className="blue-line"/> /s/ · Initial</span><span><i className="green-line"/> /s/ · Final</span></div>
+    {history.length > 0 && <div className="dash-legend">{series.map(({ position }) =>
+      <span key={position}><i className={position === 'Initial' ? 'blue-line' : 'green-line'}/> /s/ · {position}</span>)}</div>}
   </section>
 }
 
@@ -71,10 +83,12 @@ function attemptAnalysis(result) {
 }
 
 export default function SessionDashboard({ samples, sampleError }) {
+  const { patient } = maya
   const [session, setSession] = useState(null)
   const [history, setHistory] = useState([])
   const [historyError, setHistoryError] = useState(false)
   const [selectedHistory, setSelectedHistory] = useState(null)
+  const [pendingOnly, setPendingOnly] = useState(false)
   const [error, setError] = useState('')
   const [playError, setPlayError] = useState('')
   const [editing, setEditing] = useState(null)
@@ -131,7 +145,9 @@ export default function SessionDashboard({ samples, sampleError }) {
     sample: { id: result.sample_id, target_word: result.target_word, audio_url: '/api/history/' + encodeURIComponent(result.sample_id) + '/audio' },
   }))
   const sessionKey = historyIndex < 0 ? session?.session_key : history[historyIndex].session_key
-  const reviewed = rows.some(({ result }) => result.clinician_transcription)
+  const pendingAttempts = attemptRows.filter(({ result }) => !result.clinician_transcription)
+  const visibleAttempts = pendingOnly ? pendingAttempts : attemptRows
+  const reviewed = rows.filter(({ result }) => result.clinician_transcription).length
   const comparisons = rows.map(({ result }) => attemptAnalysis(result))
   const exact = comparisons.filter(analysis => analysis.matches_target).length
   const withChanges = comparisons.filter(analysis => analysis.status === 'ok' && !analysis.matches_target).length
@@ -139,6 +155,7 @@ export default function SessionDashboard({ samples, sampleError }) {
 
   function selectSession(id) {
     setSelectedHistory(id)
+    setPendingOnly(false)
     setPlayError('')
     playingRef.current?.pause()
   }
@@ -184,8 +201,13 @@ export default function SessionDashboard({ samples, sampleError }) {
     </aside>
 
     <div className="dash-main-area">
+      <header className="dash-workspace-header"><span>Session analysis</span><span>{patient.language}</span></header>
       <main className="dash-content">
-        <div id="patient" className="dash-profile"><span className="dash-avatar">MC</span><div><h1>Maya Chen</h1><p>Age 7 · English (US)</p></div></div>
+        <div id="patient" className="dash-profile">
+          <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+          <div><h1>{patient.name}</h1><p>Age {patient.age} · {patient.language}</p></div>
+          <a className="dash-notes-link" href="#notes"><span><img src={dashboardNote} alt=""/></span>Session notes</a>
+        </div>
         <nav className="dash-tabs" aria-label="Maya Chen’s record">
           <a href="#session">Progress &amp; sessions</a>
           <a href="#practice">Practice plan</a>
@@ -201,10 +223,18 @@ export default function SessionDashboard({ samples, sampleError }) {
           {rows.length > 0 && <section className="dash-card dash-latest" aria-labelledby="session-heading">
             <div className="dash-card-heading">
               <h2 id="session-heading">{session.completed_at ? 'Latest session' : 'Example session'}</h2>
-              {withChanges > 0 && <span className="dash-pill dash-change-pill">{withChanges} with differences</span>}
+              {reviewed < rows.length && <a className="dash-pill dash-change-pill" href="#attempts" onClick={() => {
+                selectSession(null)
+                setPendingOnly(true)
+              }}>{rows.length - reviewed} to review</a>}
             </div>
             <h3>Sunny Reef</h3>
-            {session.completed_at && <time dateTime={session.completed_at}>{new Date(session.completed_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
+            {session.completed_at && <time dateTime={session.completed_at}>{new Date(session.completed_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
+            <dl className="dash-session-totals">
+              <div><dt>Prompts</dt><dd>{new Set(rows.map(({ sample }) => sample.target_word)).size}</dd></div>
+              <div><dt>Attempts</dt><dd>{rows.length}</dd></div>
+              <div><dt>Reviewed</dt><dd>{reviewed}</dd></div>
+            </dl>
             <div className="dash-session-score" role="status">
               <strong>{exact} / {rows.length}</strong>
               <span>{reviewed ? 'Word matches' : 'Model word matches'}{unassessable > 0 && <small>{unassessable} unassessed</small>}</span>
@@ -215,12 +245,17 @@ export default function SessionDashboard({ samples, sampleError }) {
         {attemptRows.length > 0 && <>
           <section id="attempts" className="dash-card dash-attempts" aria-labelledby="attempts-heading">
             <div className="dash-attempts-header">
-              <div><h2 id="attempts-heading">{historyIndex < 0 ? "Session attempts" : `Session ${historyIndex + 1} attempts`}</h2><span>{attemptRows.length} attempts</span></div>
-              {historyIndex >= 0 && <button className="dash-text-button" onClick={() => selectSession(null)}>Current session</button>}
+              <div><h2 id="attempts-heading">{historyIndex < 0 ? "Session attempts" : `Session ${historyIndex + 1} attempts`}</h2>{historyIndex < 0 && <span>Sunny Reef</span>}</div>
+              <div className="dash-attempt-filters" role="group" aria-label="Filter attempts">
+                {historyIndex >= 0 && <button className="dash-text-button" onClick={() => selectSession(null)}>Current session</button>}
+                <button type="button" aria-pressed={!pendingOnly} onClick={() => setPendingOnly(false)}>All attempts ({attemptRows.length})</button>
+                <button type="button" aria-pressed={pendingOnly} onClick={() => setPendingOnly(true)}>Pending ({pendingAttempts.length})</button>
+              </div>
             </div>
             {playError && !editing && <p className="dash-load-error" role="alert">{playError}</p>}
             <div className="dash-table-wrap"><table className="dash-results"><thead><tr><th>Word</th><th>Target</th><th>Transcription</th><th>Actions</th></tr></thead><tbody>
-              {attemptRows.map(({ sample, result }) => {
+              {!visibleAttempts.length && <tr><td colSpan="4">No pending attempts.</td></tr>}
+              {visibleAttempts.map(({ sample, result }) => {
                 const correction = result.clinician_transcription
                 const analysis = attemptAnalysis(result)
                 const alignment = analysis.alignment
@@ -237,7 +272,7 @@ export default function SessionDashboard({ samples, sampleError }) {
                     {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
                   </td>
                   <td><div className="dash-attempt-actions">
-                    <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg></button>
+                    <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><img src={dashboardPlay} alt=""/></button>
                     <button className="dash-text-button" aria-label={`Edit transcription for ${sample.target_word}`} onClick={() => {
                       setPlayError('')
                       setEditing({ sample, result, key: sessionKey })
@@ -264,12 +299,12 @@ export default function SessionDashboard({ samples, sampleError }) {
           </section>
           <section id="practice" className="dash-card dash-home-practice">
             <h2>Practice goals</h2>
-            {maya.goals.map(goal => <div className="dash-goal" key={goal.title}><div><span className="dash-pill">{goal.sound}</span><strong>{goal.title}</strong></div><small>Goal {goal.target}%</small></div>)}
+            {maya.goals.map(goal => <div className="dash-goal" key={goal.id}><div><span className="dash-pill">{goal.sound}</span><strong>{goal.title}</strong></div><small>Goal {goal.target}%</small></div>)}
             <h3>Practice words</h3>
             <div className="dash-practice-words">{maya.practice.words.map(word => <span key={word}>{word}</span>)}</div>
           </section>
         </div>
-        <section id="notes" className="dash-card dash-clinical-notes"><h2>Clinical notes</h2>{maya.notes.map(note => <article key={note.date}><div><strong>{note.title}</strong><span>{note.author} · {note.date}</span></div><p>{note.text}</p></article>)}</section>
+        <section id="notes" className="dash-card dash-clinical-notes"><h2>Clinical notes</h2>{maya.notes.map(note => <article key={note.id}><div><strong>{note.title}</strong><span>{note.author} · <time dateTime={note.createdAt}>{note.date}</time></span></div><p>{note.text}</p></article>)}</section>
       </main>
     </div>
     {editing && <TranscriptionEditor sample={editing.sample} result={editing.result}
