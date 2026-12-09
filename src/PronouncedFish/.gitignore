@@ -1,0 +1,7 @@
+web/node_modules/
+web/.vite/
+/latest_session.json
+/saved_results.json
+/history.json
+/clinician_transcriptions.json
+/audio/manifest.json

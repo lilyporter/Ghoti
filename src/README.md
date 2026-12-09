@@ -75,6 +75,25 @@ Open Vite's Network URL on the iPad and
 to begin. The dashboard updates when the playlist finishes. Inter and Nunito
 load from Google Fonts when online.
 
+## IPA keyboard app
+
+The app in `PronouncedFish/` uses the same speech engine and keeps its audio,
+session results, and clinician transcriptions in its own folder. From `src/`,
+use the same setup with `PronouncedFish/` in the dependency and playlist paths.
+To generate its history, run `python -m PronouncedFish.prepare_history` with the
+Penney CSV. Stop any running demo servers before starting this app in separate
+terminals.
+
+```powershell
+python -m uvicorn PronouncedFish.api.main:app --host 127.0.0.1 --port 8000 --no-access-log
+npm --prefix PronouncedFish/web run dev
+```
+
+On `/slp`, use **Edit** beside an attempt to replay the recording and correct
+its transcription. Click an IPA symbol, type its QWERTY shortcut followed by
+Space or Enter, or paste space-separated IPA. The saved clinician transcription
+updates the comparison and the original model output stays visible.
+
 ## Sources
 
 - [Pasketti checkpoint and model license](https://huggingface.co/drivendata/pasketti-phonetic/tree/675dfe392a2af7050f1374eeab4458cb1f003b3e)
