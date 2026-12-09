@@ -46,18 +46,26 @@
 .ipa-editor legend,.ipa-entry{font-size:13px;font-weight:650}
 .ipa-phones,.ipa-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ipa-phones:not(:empty),.ipa-actions:not(:empty){margin-bottom:9px}
-.ipa-phone,.ipa-keys button{border:1px solid var(--fish-line);border-radius:7px;background:#f5f8fa;color:#18374b}
+.ipa-phone,.ipa-key button{border:1px solid var(--fish-line);border-radius:7px;background:#f5f8fa;color:#18374b}
 .ipa-phone{min-width:36px;min-height:36px;padding:4px 8px}
-.ipa-phone[aria-pressed="true"],.ipa-keys button:hover{border-color:var(--fish-blue);background:#eaf3ff}
+.ipa-phone[aria-pressed="true"],.ipa-key button:hover{border-color:var(--fish-blue);background:#eaf3ff}
 .ipa-entry{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ipa-entry input{width:110px;padding:7px 9px;border:1px solid #9aaec1;border-radius:6px;color:inherit;font:inherit}
 .ipa-editor .ipa-hint{margin-top:8px;color:var(--fish-muted);font-size:12px}
-.ipa-group h3{margin:12px 0 6px;font-size:12px}
-.ipa-keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:5px}
-.ipa-keys button{display:grid;justify-items:center;gap:3px;min-height:43px;padding:3px}
-.ipa-keys button span,.ipa-phone,.ipa-editor-header p span{font-family:'Segoe UI',Arial,sans-serif}
-.ipa-keys button span{font-size:16px}
-.ipa-keys kbd{font-size:10px;color:var(--fish-muted)}
+.ipa-keyboard{margin-top:12px;padding:4px;overflow-x:auto}
+.ipa-key-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));align-items:start;gap:4px;min-width:530px;margin-bottom:4px}
+.ipa-key-row:nth-child(2){padding-left:2.5%}
+.ipa-key-row:nth-child(3){padding-left:7.5%;margin-bottom:0}
+.ipa-key{display:grid;align-content:start;gap:3px;padding:3px;border:1px solid var(--fish-line);border-radius:8px;background:#f5f8fa}
+.ipa-key[data-active="true"]{border-color:var(--fish-blue);background:#eaf3ff}
+.ipa-key kbd{font-size:10px;color:#4c6477}
+.ipa-key .ipa-key-letter{grid-column:1/-1;font-size:12px;font-weight:700;text-align:center}
+.ipa-key button{display:flex;align-items:center;justify-content:center;gap:3px;min-height:28px;padding:1px;background:#fff}
+.ipa-key[data-dense="true"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ipa-key[data-dense="true"] button{flex-direction:column;gap:1px;min-height:34px;line-height:1}
+.ipa-key[data-dense="true"] button span{font-size:13px}
+.ipa-key button span,.ipa-phone,.ipa-editor-header p span{font-family:'Segoe UI',Arial,sans-serif}
+.ipa-key button span{font-size:16px}
 .ipa-editor-footer{justify-content:flex-end;margin-top:16px}
 .ipa-save{padding:8px 12px;border:1px solid var(--fish-blue);border-radius:8px;background:var(--fish-blue);color:#fff}
 .ipa-editor button:disabled{cursor:wait;opacity:.6}

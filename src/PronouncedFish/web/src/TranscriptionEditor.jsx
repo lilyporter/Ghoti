@@ -1,19 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-const keyboard = {
-  Consonants: {
-    p: 'p', b: 'b', t: 't', d: 'd', k: 'k', g: 'ɡ',
-    f: 'f', v: 'v', th: 'θ', dh: 'ð', s: 's', z: 'z', sh: 'ʃ', zh: 'ʒ', h: 'h',
-    ch: 't͡ʃ', j: 'd͡ʒ', m: 'm', n: 'n', ng: 'ŋ', l: 'l', r: 'ɹ', y: 'j', w: 'w',
-    wh: 'ʍ', tt: 'ɾ', q: 'ʔ',
-  },
-  Vowels: {
-    ee: 'i', ih: 'ɪ', eh: 'ɛ', ae: 'æ', ah: 'ʌ', uh: 'ə', aa: 'ɑ', aw: 'ɔ',
-    uu: 'ʊ', oo: 'u', er: 'ɝ', ur: 'ɚ', e: 'e', o: 'o', ey: 'e͡ɪ', ay: 'a͡ɪ',
-    oy: 'ɔ͡ɪ', ow: 'a͡ʊ', oh: 'o͡ʊ',
-  },
+const shortcuts = {
+  p: 'p', b: 'b', t: 't', d: 'd', k: 'k', g: 'ɡ',
+  f: 'f', v: 'v', s: 's', z: 'z', h: 'h', j: 'd͡ʒ', m: 'm', n: 'n',
+  l: 'l', r: 'ɹ', y: 'j', w: 'w', q: 'ʔ', e: 'e', o: 'o',
+  th: 'θ', dh: 'ð', sh: 'ʃ', zh: 'ʒ', ch: 't͡ʃ', ng: 'ŋ', wh: 'ʍ', tt: 'ɾ',
+  ee: 'i', ih: 'ɪ', eh: 'ɛ', ae: 'æ', ah: 'ʌ', uh: 'ə', aa: 'ɑ', aw: 'ɔ',
+  uu: 'ʊ', oo: 'u', er: 'ɝ', ur: 'ɚ', ey: 'e͡ɪ', ay: 'a͡ɪ', oy: 'ɔ͡ɪ',
+  ow: 'a͡ʊ', oh: 'o͡ʊ',
 }
-const shortcuts = { ...keyboard.Consonants, ...keyboard.Vowels }
+const qwertyRows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(row =>
+  Array.from(row, letter => ({
+    letter,
+    options: Object.entries(shortcuts).filter(([shortcut]) => shortcut.startsWith(letter)),
+  })),
+)
 const ipaPhone = /^\p{L}[\p{L}\p{M}]{0,23}$/u
 
 export default function TranscriptionEditor({ sample, result, play, playError, onSave, onClose }) {
@@ -124,14 +125,17 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
             onPaste={paste} spellCheck={false} autoComplete="off" autoCapitalize="off" aria-describedby="ipa-hint" />
         </label>
         <p className="ipa-hint" id="ipa-hint">Type a shortcut and press Space or Enter, click a symbol, or paste space-separated IPA.</p>
-        {Object.entries(keyboard).map(([group, keys]) => <div className="ipa-group" key={group} role="group" aria-label={group}>
-          <h3>{group}</h3>
-          <div className="ipa-keys">
-            {Object.entries(keys).map(([shortcut, phone]) => <button type="button" key={shortcut} onClick={() => insert([phone])}>
-              <span>{phone}</span><kbd>{shortcut}</kbd>
-            </button>)}
-          </div>
-        </div>)}
+        <div className="ipa-keyboard" role="group" aria-label="QWERTY IPA shortcuts">
+          {qwertyRows.map(row => <div className="ipa-key-row" key={row[0].letter}>
+            {row.map(({ letter, options }) => <div className="ipa-key" key={letter}
+              data-active={input.toLowerCase().startsWith(letter)} data-dense={options.length > 3}>
+              <kbd className="ipa-key-letter">{letter.toUpperCase()}</kbd>
+              {options.map(([shortcut, phone]) => <button type="button" key={shortcut} onClick={() => insert([phone])}>
+                <span>{phone}</span><kbd>{shortcut}</kbd>
+              </button>)}
+            </div>)}
+          </div>)}
+        </div>
       </fieldset>
       {error && <p className="ipa-error" role="alert">{error}</p>}
       <footer className="ipa-editor-footer">
