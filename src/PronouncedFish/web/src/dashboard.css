@@ -55,6 +55,7 @@
 .ipa-keyboard-top{margin:16px 0 8px}
 .ipa-keyboard-top h3{margin:0;font-size:13px}
 .ipa-keyboard-top p{color:#526b80;font-size:12px}
+.ipa-keyboard-top strong,.ipa-key .ipa-key-alternate{color:#2558a0}
 .ipa-keyboard{min-inline-size:0;margin:0;padding:9px;border:1px solid #d5e2ee;border-radius:12px;background:#edf3f8}
 .ipa-keyboard-body{display:grid;gap:6px}
 .ipa-key-row{display:grid;grid-template-columns:repeat(22,minmax(0,1fr));gap:0 4px}
@@ -65,6 +66,7 @@
 .ipa-key:active{transform:translateY(1px);box-shadow:none}
 .ipa-key kbd{position:absolute;top:3px;left:4px;color:#526b80;font:700 9px Inter,'Segoe UI',sans-serif}
 .ipa-key span{font:clamp(15px,3vw,22px)/1 'Segoe UI',Arial,sans-serif}
+.ipa-key .ipa-key-alternate{position:absolute;top:5px;right:4px;font-size:11px}
 .ipa-key.ipa-backspace{font-size:17px}
 .ipa-shift{grid-column:span 3}
 .ipa-space{grid-column:6/span 12;height:28px}
@@ -73,7 +75,11 @@
 .ipa-save:hover{background:#1d54b8}
 .ipa-editor button:disabled{cursor:wait;opacity:.6}
 .ipa-editor .ipa-error{margin-top:8px;color:#9b264a;font-size:13px}
-@media(max-width:460px){.ipa-keyboard{padding:6px}.ipa-key-row{column-gap:2px}.ipa-key{height:41px}.ipa-key.ipa-shift{white-space:nowrap;font-size:10px}.ipa-space{height:28px}.ipa-reference{gap:6px 12px}}
+@media(max-width:460px){
+  .ipa-keyboard{padding:6px}.ipa-key-row{column-gap:2px}.ipa-key{height:41px}
+  .ipa-key.ipa-shift{white-space:nowrap;font-size:10px}.ipa-space{height:28px}.ipa-reference{gap:6px 12px}
+  .ipa-key kbd{left:2px}.ipa-key .ipa-key-alternate{top:4px;right:2px;font-size:9px}
+}
 .dash-load-error,.dash-loading{padding:16px;border-radius:10px;background:#fff;color:var(--fish-muted)}.dash-load-error{color:#9b264a;background:#fff1f4}
 .dash-history-overview{margin:20px 0}.dash-history,.dash-goals,.dash-home-practice,.dash-clinical-notes{padding:20px}
 .dash-history-chart{display:block;width:100%;height:auto;margin-top:18px;overflow:visible}.dash-history-chart text{fill:#7c8fa2;font-size:9px}.dash-history-chart line{stroke:#e4eaf2;stroke-width:1}.dash-legend .green-line{border-color:#4f967c;border-top-style:dashed}

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 const rows = [
-  { q: ['ʔ', 'e'], w: ['w', 'ʍ'], e: ['ɛ', 'e͡ɪ'], r: ['ɹ', 'ɝ'], t: ['t', 'θ'],
-    y: ['j', 'a͡ɪ'], u: ['ʊ', 'u'], i: ['ɪ', 'i'], o: ['ɔ', 'o͡ʊ'], p: ['p', 'o'] },
+  { q: ['ʔ', 'e͡ɪ'], w: ['w', 'ʍ'], e: ['e', 'ɛ'], r: ['ɹ', 'ɝ'], t: ['t', 'θ'],
+    y: ['j', 'a͡ɪ'], u: ['u', 'ʊ'], i: ['i', 'ɪ'], o: ['o', 'ɔ'], p: ['p', 'o͡ʊ'] },
   { a: ['ɑ', 'æ'], s: ['s', 'ʃ'], d: ['d', 'ð'], f: ['f', 'ɾ'], g: ['ɡ'], h: ['h', 'ɚ'],
     j: ['d͡ʒ'], k: ['k'], l: ['l'] },
   { z: ['z', 'ʒ'], x: ['ə', 'ʌ'], c: ['t͡ʃ'], v: ['v', 'a͡ʊ'], b: ['b'], n: ['n', 'ŋ'], m: ['m', 'ɔ͡ɪ'] },
@@ -138,7 +138,7 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
       {error && <p className="ipa-error" role="alert">{error}</p>}
       <div className="ipa-keyboard-top">
         <h3>IPA keyboard</h3>
-        <p id="ipa-hint">Type or click a key. Use Shift for more symbols.</p>
+        <p id="ipa-hint">Hold <strong>Shift</strong> or click <strong>⇧ Shift</strong> to type the small symbols.</p>
       </div>
       <fieldset className="ipa-keyboard" aria-label="IPA keyboard" disabled={saving}>
         <div className="ipa-keyboard-body" onMouseDown={event => event.preventDefault()}>
@@ -149,8 +149,11 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
             {Object.entries(row).map(([letter, [base, alternative]]) => {
               const phone = shifted && alternative ? alternative : base
               return <button type="button" className="ipa-key" key={letter}
-                aria-label={`${letter.toUpperCase()}, ${phone}`} onClick={() => typeKey(letter, shifted)}>
+                aria-label={`${letter.toUpperCase()}, ${phone}`}
+                aria-description={alternative && !shifted ? `Shift types ${alternative}` : undefined}
+                onClick={() => typeKey(letter, shifted)}>
                 <kbd>{letter.toUpperCase()}</kbd><span>{phone}</span>
+                {alternative && !shifted && <span className="ipa-key-alternate" aria-hidden="true">{alternative}</span>}
               </button>
             })}
             {index === 0 && <button type="button" className="ipa-key ipa-modifier ipa-backspace"
