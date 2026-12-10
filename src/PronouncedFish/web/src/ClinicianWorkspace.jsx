@@ -26,7 +26,7 @@ function WorkspaceHeader({ sessionsPage }) {
 }
 
 function BackLink({ href, children }) {
-  return <a className="workspace-back" href={href}><span aria-hidden="true">←</span>{children}</a>
+  return <a className="workspace-back" href={href}><span aria-hidden="true">←</span><span className="dash-action-label">{children}</span></a>
 }
 
 function ClientHeader({ record, practicePage, caseloadHref }) {
@@ -81,7 +81,7 @@ function SessionList({ record, query = '' }) {
         {global && <td>{patient.name}</td>}
         <td>{attempts.filter(attempt => !attempt.clinician_transcription).length} of {attempts.length}</td>
         <td><a className="caseload-record-link" href={`${clientPath(patient)}/sessions/${encodeURIComponent(id)}?${returnParams}`}
-          aria-label={`Review ${title} for ${patient.name}`}>Review <span aria-hidden="true">→</span></a></td>
+          aria-label={`Review ${title} for ${patient.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
       </tr>)}</tbody>
     </table></div> : <p className="caseload-empty" role={error ? 'alert' : 'status'}>
       {error ? 'Could not load sessions.' : !hasRecordings ? 'No recorded sessions.' : sessionData ? 'No sessions found.' : 'Loading sessions…'}
@@ -130,7 +130,7 @@ function Caseload({ sessionsPage }) {
             <div><strong>{patient.name}</strong><small>Age {patient.age}</small></div></div></th>
           <td><strong>{goals[0]?.sound ?? '—'}</strong><small>{goals[0]?.title}</small></td>
           <td><a className="caseload-record-link" href={`${clientPath(patient)}${window.location.search}`}
-            aria-label={`Open ${patient.name}’s record`}>Open record <span aria-hidden="true">→</span></a></td>
+            aria-label={`Open ${patient.name}’s record`}><span className="dash-action-label">Open record</span><span aria-hidden="true">→</span></a></td>
         </tr>)}</tbody>
       </table></div> : <p className="caseload-empty" role="status">No clients match “{query}”.</p>}
     </section>
@@ -164,7 +164,7 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
           {practicePage ? <PracticePlan key={record.patient.id} patient={record.patient} goals={record.goals} practice={record.practice} />
             : <section className="dash-card caseload-list" aria-label="Recorded sessions"><SessionList record={record} /></section>}
         </> : path === '/slp' || sessionsPage ? <Caseload sessionsPage={sessionsPage} />
-          : <section className="dash-card caseload-empty"><h1>Page unavailable</h1><p><a href="/slp">Back to caseload</a></p></section>}
+          : <section className="dash-card caseload-empty"><h1>Page unavailable</h1><BackLink href="/slp">Back to caseload</BackLink></section>}
     </main>
   </div>
 }

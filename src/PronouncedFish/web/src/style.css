@@ -20,7 +20,7 @@ p{line-height:1.5}
 .interaction{position:relative;display:flex;justify-content:center;min-height:0;text-align:center;isolation:isolate}
 .interaction-inner{display:flex;align-items:center;flex-direction:column;padding:20px 14px;width:100%;max-width:500px}
 .interaction p{margin:0 0 18px;color:#728d9d;font-size:17px}
-.play-button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;width:188px;height:188px;border:12px solid #b2ddfc;border-radius:50%;background:#0758bf;color:#fff;font-size:17px;font-weight:900;transition:transform .15s,background .15s}
+.play-button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;width:188px;height:188px;border:0;border-radius:50%;background:#0758bf;color:#fff;font-size:17px;font-weight:900;transition:transform .15s,background .15s}
 .play-button:not(:disabled):hover{transform:scale(1.04);background:#064fa9}.play-button:disabled{cursor:default}.play-button svg{width:48px;height:48px}.play-button strong{max-width:135px;line-height:1.2}
 .error{max-width:420px;margin:14px 0 0!important;padding:10px 14px;border-radius:12px;background:#fff1f4;color:#9b264a;font-size:13px!important}
 .reef-decor{position:absolute;z-index:1;left:0;bottom:0;width:100%;height:165px;pointer-events:none}

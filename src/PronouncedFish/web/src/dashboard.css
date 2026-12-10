@@ -45,17 +45,21 @@
 .dash-results th:first-child{width:clamp(76px,13vw,160px)}
 .dash-results th:nth-child(2){width:clamp(94px,16vw,180px)}
 .dash-results th:last-child{width:1%}
+.dash-results td:nth-child(-n+3){vertical-align:baseline;padding-top:18px}
 .dash-phone{white-space:nowrap;font:16px 'Segoe UI',Arial,sans-serif}
-.dash-phone mark{border-radius:3px;background:#fff0df;color:#653f24;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
-.dash-attempts td small.dash-result-meta{margin-top:5px;color:#50697b;font-size:11px}
-.dash-result-details{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dash-phone mark{background:none;font-weight:600}
+.dash-phone mark[data-difference="substitution"]{color:#0758bf}
+.dash-phone mark[data-difference="omission"]{color:#b33e49}
+.dash-phone mark[data-difference="addition"]{color:#23765d}
+.dash-result-details{display:block;margin-top:4px;color:#526b80;font-size:12px;line-height:1.45}
+.dash-result-details span{display:inline-block;margin-right:8px}
 .dash-results tbody tr:hover{background:#f8fbfe}
 @media(max-width:650px){.dash-results th,.dash-results td{padding-inline:9px}}
 .dash-play{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;vertical-align:middle}
 .dash-play img{display:block}
 .dash-play:hover{background:#eaf3ff}
 .dash-attempt-actions{display:flex;align-items:center;gap:10px}
-.ipa-editor{width:min(630px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid #dce5ee;border-radius:18px;background:#fff;color:#18374b;box-shadow:0 20px 64px #18374b45}
+.ipa-editor{width:min(630px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid #dce5ee;border-radius:18px;background:#fff;color:#18374b}
 .ipa-editor::backdrop{background:#162b416d}
 .ipa-editor form{padding:clamp(14px,3.5vw,24px)}
 .ipa-editor-header,.ipa-editor-footer,.ipa-keyboard-top{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
@@ -81,10 +85,10 @@
 .ipa-keyboard-body{display:grid;gap:6px}
 .ipa-key-row{display:grid;grid-template-columns:repeat(22,minmax(0,1fr));gap:0 4px}
 .ipa-key-row:nth-child(2) .ipa-key:first-child{grid-column:2/span 2}
-.ipa-key{grid-column:span 2;display:grid;place-items:center;position:relative;min-width:0;height:48px;padding:8px 0 0;border:1px solid #c5d4e3;border-radius:7px;background:#fff;color:#18374b;box-shadow:0 2px 0 #cddae6}
+.ipa-key{grid-column:span 2;display:grid;place-items:center;position:relative;min-width:0;height:48px;padding:8px 0 0;border:1px solid #c5d4e3;border-radius:7px;background:#fff;color:#18374b}
 .ipa-key.ipa-modifier{padding:0;background:#dde8f3;color:#31526f;font-size:12px;font-weight:700}
 .ipa-key:hover,.ipa-key[aria-pressed="true"]{border-color:#638ed6;background:#e2edff}
-.ipa-key:active{transform:translateY(1px);box-shadow:none}
+.ipa-key:active{transform:translateY(1px)}
 .ipa-key kbd{position:absolute;top:3px;left:4px;color:#526b80;font:700 9px Inter,'Segoe UI',sans-serif}
 .ipa-key span{font:clamp(15px,3vw,22px)/1 'Segoe UI',Arial,sans-serif}
 .ipa-key .ipa-key-alternate{position:absolute;top:5px;right:4px;font-size:11px}
@@ -132,7 +136,9 @@
 .dash-session-score strong{font-size:27px;color:#0758bf;white-space:nowrap}
 .dash-session-score small{display:block;color:var(--fish-muted)}
 .dash-home-practice h3{margin:20px 0 6px;font-size:14px}
-.dash-text-button{padding:0;border:0;background:none;color:#0758bf;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.dash-text-button{padding:0;border:0;background:none;color:#0758bf;font-weight:600}
+.dash-action-label,.dash-text-button{text-decoration-thickness:1px;text-underline-offset:3px}
+a:is(:hover,:focus-visible) .dash-action-label,.dash-text-button:is(:hover,:focus-visible){text-decoration-line:underline}
 @media(max-width:950px){.dashboard{grid-template-columns:190px minmax(0,1fr)}.dash-nav-item{font-size:13px;gap:8px;padding:8px}}
 @media(max-width:650px){.dash-sidebar nav{flex-wrap:wrap}}
 @media(max-width:950px){.dash-workspace-header{padding-inline:22px}}

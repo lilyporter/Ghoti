@@ -54,7 +54,7 @@ export function ProgressHistory({ history }) {
 }
 
 function describeDifference(row) {
-  if (row.kind === 'substitution') return `[${row.recognized_phone}] for /${row.expected_phone}/`
+  if (row.kind === 'substitution') return `Substituted [${row.recognized_phone}] for /${row.expected_phone}/`
   if (row.kind === 'omission') return `Missing /${row.expected_phone}/`
   return `Extra [${row.recognized_phone}]`
 }
@@ -67,7 +67,7 @@ function PhoneSequence({ phones, alignment, target = false }) {
       const row = alignment[index]
       return <React.Fragment key={index}>
         {index > 0 && ' '}
-        {row && row.kind !== 'match' ? <mark title={describeDifference(row)}>{phone}</mark> : phone}
+        {row && row.kind !== 'match' ? <mark data-difference={row.kind} title={describeDifference(row)}>{phone}</mark> : phone}
       </React.Fragment>
     })}
     {target ? '/' : ']'}
@@ -215,7 +215,6 @@ export default function SessionDashboard({ samples, sampleError, record, session
             const analysis = attemptAnalysis(result)
             const alignment = analysis.alignment
             const differences = alignment.filter(row => row.kind !== 'match')
-            const source = correction ? 'Clinician' : 'Model'
             return <tr key={sample.id}>
               <td><strong>{sample.target_word}</strong></td>
               <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
@@ -223,8 +222,8 @@ export default function SessionDashboard({ samples, sampleError, record, session
               <td>
                 <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
                   alignment={alignment.filter(row => row.recognized_phone != null)} />
-                <small className="dash-result-meta">{source}</small>
-                {differences.length > 0 && <span className="dash-result-details">{differences.map(describeDifference).join('. ')}.</span>}
+                {differences.length > 0 && <span className="dash-result-details">{differences.map((row, index) =>
+                  <span key={index}>{describeDifference(row)}.{' '}</span>)}</span>}
               </td>
               <td><div className="dash-attempt-actions">
                 <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><img src={dashboardPlay} alt=""/></button>
