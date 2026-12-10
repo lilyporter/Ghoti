@@ -64,12 +64,10 @@ export default function PracticePlan({ patient, goals, practice }) {
   }
 
   return <section className="practice-plan" aria-labelledby="practice-plan-title">
-    <div className="practice-plan-identity">
-      <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
-      <div><strong>{patient.name}</strong><p>Age {patient.age} · {patient.language}</p></div>
+    <div className="workspace-list-heading">
+      <h2 id="practice-plan-title">Practice plan</h2>
       {changed && <span className="practice-plan-dirty" role="status"><img src={pencilIcon} alt=""/>Unsaved changes</span>}
     </div>
-    <h1 id="practice-plan-title">Adjust practice plan</h1>
     <form onSubmit={save}>
       <div className="practice-plan-grid">
         <div className="practice-plan-settings">
