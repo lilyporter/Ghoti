@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import SessionDashboard, { ProgressHistory, formatSessionDate } from './SessionDashboard'
+import SessionDashboard, { ProgressHistory } from './SessionDashboard'
+import { formatSessionDate } from './SessionAttempts'
 import PracticePlan from './PracticePlan'
+import LiveSession from './LiveSession'
+import { useLive } from './live-api'
 import brandIcon from './assets/workspace-brand.svg'
 import searchIcon from './assets/caseload-search.svg'
 import maya from './maya.json'
@@ -49,6 +52,7 @@ function SessionList({ record, query = '' }) {
   const global = !record
   const patient = record?.patient ?? maya.patient
   const hasRecordings = patient.id === maya.patient.id
+  const [live] = useLive(record ? `/sessions?client_id=${record.patient.id}` : '/sessions', null, 3000)
   const [sessionData, setSessionData] = useState(null)
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -66,27 +70,31 @@ function SessionList({ record, query = '' }) {
   }, [hasRecordings])
   const latest = sessionData?.current
   const currentAttempts = latest?.results ?? []
+  const returnParams = new URLSearchParams(window.location.search)
+  if (global) returnParams.set('from', 'all')
+  const search = returnParams.size ? `?${returnParams}` : ''
   const sessions = [
+    ...(live ?? []).flatMap(session => {
+      const owner = clients.find(client => client.patient.id === session.client_id)?.patient
+      return owner ? [{ ...session, owner, href: `${clientPath(owner)}/live/${session.id}${search}`, review: `${session.recordings} recorded` }] : []
+    }),
     ...(currentAttempts.length ? [{ id: 'current', title: 'Sunny Reef', completed_at: latest.completed_at, attempts: currentAttempts }] : []),
     ...(sessionData?.history ?? []).map((session, index) => ({ ...session, title: `Session ${index + 1}` })).reverse(),
   ]
-  const visible = !global || patient.name.toLowerCase().includes(query.trim().toLowerCase()) ? sessions : []
-  const returnParams = new URLSearchParams(window.location.search)
-  if (global) returnParams.set('from', 'all')
+  const visible = sessions.filter(session => !global || (session.owner ?? patient).name.toLowerCase().includes(query.trim().toLowerCase()))
   return <>
     {visible.length ? <div className="dash-table-wrap"><table>
-      <thead><tr><th scope="col">Session</th>{global && <th scope="col">Client</th>}<th scope="col">To review</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
-      <tbody>{visible.map(({ id, title, completed_at, attempts }) => {
-        const href = `${clientPath(patient)}/sessions/${encodeURIComponent(id)}${returnParams.size ? `?${returnParams}` : ''}`
+      <thead><tr><th scope="col">Session</th>{global && <th scope="col">Client</th>}<th scope="col">Review</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
+      <tbody>{visible.map(({ id, title, completed_at, attempts, owner = patient, href = `${clientPath(patient)}/sessions/${encodeURIComponent(id)}${search}`, review }) => {
         return <tr key={id}>
           <th scope="row"><a className="caseload-title-link" href={href}>
             <strong className="dash-action-label">{title}</strong>
             {completed_at && <time dateTime={completed_at}>{formatSessionDate(completed_at)}</time>}
           </a></th>
-          {global && <td>{patient.name}</td>}
-          <td>{attempts.filter(attempt => !attempt.clinician_transcription).length} of {attempts.length}</td>
+          {global && <td>{owner.name}</td>}
+          <td>{review ?? `${attempts.filter(attempt => !attempt.clinician_transcription).length} of ${attempts.length} to review`}</td>
           <td><a className="caseload-record-link" href={href}
-            aria-label={`Review ${title} for ${patient.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
+            aria-label={`Review ${title} for ${owner.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
         </tr>
       })}</tbody>
     </table></div> : <p className="caseload-empty" role={error ? 'alert' : 'status'}>
@@ -150,8 +158,9 @@ function Caseload({ sessionsPage }) {
 export default function ClinicianWorkspace({ samples, sampleError }) {
   const path = window.location.pathname.replace(/\/$/, '')
   const sessionsPage = path === '/slp/sessions'
+  const liveMatch = path.match(/^\/slp\/clients\/([^/]+)\/live(?:\/([a-f0-9-]{36}))?$/)
   const match = path.match(/^\/slp\/clients\/([^/]+)(?:\/practice|\/sessions\/([^/]+))?$/)
-  const record = clients.find(({ patient }) => patient.id === match?.[1])
+  const record = clients.find(({ patient }) => patient.id === (liveMatch ?? match)?.[1])
   const practicePage = Boolean(match && path.endsWith('/practice'))
   const sessionId = match?.[2]
   const hasRecordings = record?.patient.id === maya.patient.id
@@ -161,9 +170,11 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
   const search = query ? `?${new URLSearchParams({ q: query })}` : ''
 
   return <div className="dashboard workspace-shell">
-    <WorkspaceHeader sessionsPage={sessionsPage || Boolean(sessionId && fromAll)} />
+    <WorkspaceHeader sessionsPage={sessionsPage || Boolean((sessionId || liveMatch) && fromAll)} />
     <main className="dash-content">
-        {record && sessionId ? <>
+        {record && liveMatch ? <LiveSession record={record} records={clients} sessionId={liveMatch[2]}
+          recordHref={clientPath(record.patient)} returnHref={`${fromAll ? '/slp/sessions' : clientPath(record.patient)}${search}`} fromAll={fromAll} />
+        : record && sessionId ? <>
           <BackLink href={`${fromAll ? '/slp/sessions' : clientPath(record.patient)}${search}`}>
             {fromAll ? 'Back to all sessions' : `Back to ${record.patient.name.split(' ')[0]}’s sessions`}
           </BackLink>
@@ -172,7 +183,10 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
         </> : record ? <>
           <ClientHeader record={record} practicePage={practicePage} caseloadHref={`/slp${search}`} />
           {practicePage ? <PracticePlan key={record.patient.id} patient={record.patient} goals={record.goals} practice={record.practice} />
-            : <section className="dash-card caseload-list" aria-label="Recorded sessions"><SessionList record={record} /></section>}
+            : <>
+              <a className="live-button live-primary" href={`${clientPath(record.patient)}/live${search}`}>New session</a>
+              <section className="dash-card caseload-list live-session-list" aria-label="Recorded sessions"><SessionList record={record} /></section>
+            </>}
         </> : path === '/slp' || sessionsPage ? <Caseload sessionsPage={sessionsPage} />
           : <section className="dash-card caseload-empty"><h1>Page unavailable</h1><BackLink href="/slp">Back to caseload</BackLink></section>}
     </main>

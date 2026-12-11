@@ -1,0 +1,56 @@
+.live-session-list{margin-top:14px}
+.live-panel{max-width:850px;margin-top:20px;padding:20px}
+.live-panel h2,.live-panel h3{margin:0 0 5px}
+.live-panel p{color:#526b80}
+.live-actions,.live-attempt-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.live-attempt-heading{justify-content:space-between}
+.live-panel>.live-actions{margin-top:12px}
+.live-session-tools{margin-top:14px}
+.live-name-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px}
+.live-name-form input{display:block;width:min(290px,100%);min-height:44px;margin-top:4px;padding:6px 10px;border:1px solid #ccdbe3;border-radius:7px;font:inherit;color:#18374b}
+.live-button.live-delete{color:#a02d3a}
+.live-button.live-delete:hover{border-color:#a02d3a;background:#fff7f7}
+.live-button.live-delete-confirm{border-color:#a02d3a;background:#a02d3a;color:#fff;font-weight:650}
+.live-button.live-delete-confirm:hover{border-color:#872532;background:#872532}
+.live-confirmation{width:min(450px,calc(100% - 32px));padding:24px;border:1px solid #dce5ee;border-radius:14px;background:#fff;color:#18374b;font:14px Inter,'Segoe UI',Arial,sans-serif}
+.live-confirmation::backdrop{background:#162b416d}
+.live-confirmation h2{margin:0 0 10px;font-size:20px}
+.live-confirmation p{margin:0 0 20px;color:#526b80}
+.live-confirmation .live-confirmation-error{color:#a02d3a}
+.live-confirmation .live-actions{justify-content:flex-end}
+.live-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:7px 14px;border:1px solid #ccdbe3;border-radius:7px;background:#fff;color:#19595c;text-decoration:none;font-weight:650}
+.dashboard .live-button{font-weight:650}
+.live-button:hover{border-color:#19595c}
+.live-primary{border-color:#19595c;background:#19595c;color:#fff}
+.live-button:disabled,.restart-button:disabled{opacity:.55;cursor:default}
+.live-prompt{display:flex;align-items:center;gap:18px;margin:14px 0}
+.live-prompt svg{width:92px;height:92px}
+html:has(.live-workspace){scrollbar-gutter:stable}
+.dash-results .dash-attempt-detail td{padding:0;border:0;white-space:normal;overflow-anchor:none}
+.dash-attempt-collapse{overflow:hidden;transition:height 180ms ease}
+.dash-attempt-detail-content{padding:16px 22px;border-bottom:1px solid #e1e8ee}
+@media(prefers-reduced-motion:reduce){.dash-attempt-collapse{transition:none}}
+.live-trim-toggle{min-inline-size:9ch;text-align:start}
+.live-trim-play{min-inline-size:16ch}
+.live-trim{max-width:850px}
+.live-timeline{margin-bottom:14px}
+.live-waveform-label,.live-trim-times{display:flex;justify-content:space-between;gap:12px;color:#526b80;font-size:12px;font-variant-numeric:tabular-nums}
+.live-waveform-label{margin-bottom:8px}
+.live-waveform-label>span:first-child{font-weight:650;color:#18374b}
+.live-timeline-track{position:relative;margin:0 14px}
+.live-waveform-scrub{position:relative;background:#eef3f5;cursor:ew-resize;touch-action:pan-y}
+.live-waveform{display:block;width:100%;height:64px;pointer-events:none}
+.live-waveform-selection{fill:#e4f2ef}
+.live-waveform-bar{fill:none;stroke:#91a9b5;stroke-width:1;stroke-linecap:round}
+.live-waveform-bar.is-selected{stroke:#33726d}
+.live-waveform-playhead{position:absolute;inset-block:0;z-index:1;width:1px;background:#18374b;pointer-events:none}
+.live-trim-handle{position:absolute;top:0;bottom:0;z-index:2;width:32px;transform:translateX(-50%);cursor:ew-resize;touch-action:none}
+.live-trim-handle::before{content:"";position:absolute;left:50%;inset-block:0;width:1px;background:#19595c}
+.live-trim-handle::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:20px;border-radius:3px;background:#19595c;transform:translate(-50%,-50%)}
+.live-trim-handle:focus-visible,.live-waveform-scrub:focus-visible{outline:2px solid #19595c;outline-offset:2px}
+.live-trim-handle:focus-visible{z-index:3}
+.live-trim-times{margin-top:8px}
+@media(pointer:coarse){.live-timeline-track{margin-inline:22px}.live-trim-handle{width:44px}}
+.live-tablet-waiting{max-width:550px;margin:auto}
+.live-pair-form{display:grid;gap:14px;font-size:18px;text-align:left}
+.live-pair-form input{display:block;width:100%;min-height:48px;margin-top:6px;padding:8px 12px;border:1px solid #9eb7c3;border-radius:8px;background:#fff;color:#243e50;font:inherit}

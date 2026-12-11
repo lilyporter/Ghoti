@@ -58,12 +58,14 @@
 .dash-play{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;vertical-align:middle}
 .dash-play img{display:block}
 .dash-play:hover{background:#eaf3ff}
+.dash-play[data-playing="true"],.ipa-editor .ipa-play[data-playing="true"]{background:#19595c;border-color:#19595c;color:#fff}
+.dash-pause-icon{display:inline-block;flex:none;width:10px;height:12px;border-inline:3px solid currentColor}
 .dash-attempt-actions{display:flex;align-items:center;gap:10px}
-.ipa-editor{width:min(630px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid #dce5ee;border-radius:18px;background:#fff;color:#18374b}
+.ipa-editor{width:min(860px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid #dce5ee;border-radius:18px;background:#fff;color:#18374b;font:14px Inter,'Segoe UI',Arial,sans-serif}
 .ipa-editor::backdrop{background:#162b416d}
 .ipa-editor form{padding:clamp(14px,3.5vw,24px)}
 .ipa-editor-header,.ipa-editor-footer,.ipa-keyboard-top{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
-.ipa-editor-header h2{font-size:20px;font-weight:750}
+.ipa-editor-header h2{margin:0;font-size:20px;font-weight:750}
 .ipa-editor-header h2 span{color:#526b80;font-weight:500}
 .ipa-play,.ipa-cancel,.ipa-save{min-height:38px;padding:7px 13px;border:1px solid #d2e0ee;border-radius:9px;background:#fff;color:#1e527e;font-weight:650}
 .ipa-play{display:inline-flex;align-items:center;gap:5px;background:#edf5ff;border-color:#d8e7fb;color:#2157a0}
@@ -79,7 +81,7 @@
 .ipa-transcription:focus{outline:2px solid var(--fish-blue);outline-offset:1px}
 .ipa-keyboard-top{margin:16px 0 8px}
 .ipa-keyboard-top h3{margin:0;font-size:13px}
-.ipa-keyboard-top p{color:#526b80;font-size:12px}
+.ipa-keyboard-top p{margin:0;color:#526b80;font-size:12px}
 .ipa-keyboard-top strong,.ipa-key .ipa-key-alternate{color:#2558a0}
 .ipa-keyboard{min-inline-size:0;margin:0;padding:9px;border:1px solid #d5e2ee;border-radius:12px;background:#edf3f8}
 .ipa-keyboard-body{display:grid;gap:6px}

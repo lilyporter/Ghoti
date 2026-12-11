@@ -1,11 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import './dashboard.css'
 import TranscriptionEditor from './TranscriptionEditor'
-import dashboardPlay from './assets/dashboard-play.svg'
-
-export function formatSessionDate(value) {
-  return new Date(value).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
+import { AttemptRow, AttemptsTable, formatSessionDate, ReviewHeading } from './SessionAttempts'
+import useSessionAudio from './useSessionAudio'
 
 export function ProgressHistory({ history }) {
   const [positionFilter, setPositionFilter] = useState('all')
@@ -53,31 +50,6 @@ export function ProgressHistory({ history }) {
   </section>
 }
 
-function describeDifference(row) {
-  if (row.kind === 'substitution') return `Substituted [${row.recognized_phone}] for /${row.expected_phone}/`
-  if (row.kind === 'omission') return `Missing /${row.expected_phone}/`
-  return `Extra [${row.recognized_phone}]`
-}
-
-function PhoneSequence({ phones, alignment, target = false }) {
-  if (!phones.length) return '—'
-  return <span className="dash-phone">
-    {target ? '/' : '['}
-    {phones.map((phone, index) => {
-      const row = alignment[index]
-      return <React.Fragment key={index}>
-        {index > 0 && ' '}
-        {row && row.kind !== 'match' ? <mark data-difference={row.kind} title={describeDifference(row)}>{phone}</mark> : phone}
-      </React.Fragment>
-    })}
-    {target ? '/' : ']'}
-  </span>
-}
-
-function attemptAnalysis(result) {
-  return result.clinician_transcription?.analysis ?? result.analysis
-}
-
 export default function SessionDashboard({ samples, sampleError, record, sessionId }) {
   const { patient } = record
   const pastSessionId = sessionId === 'current' ? undefined : sessionId
@@ -85,12 +57,10 @@ export default function SessionDashboard({ samples, sampleError, record, session
   const [history, setHistory] = useState([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [historyError, setHistoryError] = useState(false)
-  const [pendingOnly, setPendingOnly] = useState(() => new URLSearchParams(window.location.search).get('review') === 'pending')
   const [error, setError] = useState('')
-  const [playError, setPlayError] = useState('')
   const [editing, setEditing] = useState(null)
   const [saveCount, setSaveCount] = useState(0)
-  const playingRef = useRef(null)
+  const playback = useSessionAudio()
 
   useEffect(() => {
     if (!pastSessionId) return
@@ -139,8 +109,6 @@ export default function SessionDashboard({ samples, sampleError, record, session
     }
   }, [pastSessionId, saveCount])
 
-  useEffect(() => () => { playingRef.current?.pause() }, [])
-
   const byId = new Map((session?.results || []).map(result => [result.sample_id, result]))
   const rows = samples.map(sample => ({ sample, result: byId.get(sample.id) })).filter(row => row.result)
   const historyIndex = history.findIndex(item => item.id === pastSessionId)
@@ -150,18 +118,11 @@ export default function SessionDashboard({ samples, sampleError, record, session
   }))
   const sessionKey = historyIndex < 0 ? session?.session_key : history[historyIndex].session_key
   const pendingAttempts = attemptRows.filter(({ result }) => !result.clinician_transcription)
-  const visibleAttempts = pendingOnly ? pendingAttempts : attemptRows
   const reviewed = attemptRows.length - pendingAttempts.length
   const label = historyIndex < 0 ? 'Sunny Reef' : `Session ${historyIndex + 1}`
   const completedAt = historyIndex < 0 ? session?.completed_at : history[historyIndex].completed_at
 
-  function play(sample) {
-    playingRef.current?.pause()
-    setPlayError('')
-    const audio = new Audio(sample.audio_url)
-    playingRef.current = audio
-    audio.play().catch(() => setPlayError(`Could not play ${sample.target_word}.`))
-  }
+  const play = sample => playback.toggle(sample.audio_url, sample.target_word)
 
   async function saveTranscription(phones) {
     const { sample, key } = editing
@@ -188,58 +149,23 @@ export default function SessionDashboard({ samples, sampleError, record, session
   </section>
 
   return <>
-    <div className="dash-profile workspace-review-heading">
-      <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
-      <div><h1>{patient.name}</h1><p>{label}{completedAt && <> · <time dateTime={completedAt}>{formatSessionDate(completedAt)}</time></>}</p></div>
-      {attemptRows.length > 0 && <span className="workspace-review-count" role="status">{reviewed} of {attemptRows.length} reviewed</span>}
-    </div>
+    <ReviewHeading patient={patient} label={label} completedAt={completedAt} reviewed={reviewed} total={attemptRows.length} />
     {!pastSessionId && (error || sampleError) && <p className="dash-load-error" role="alert">{error || sampleError}</p>}
     {!pastSessionId && !error && !sampleError && !rows.length && <p className="dash-loading">
       {session && samples.length ? 'Complete an iPad session to see its results.' : 'Loading session…'}
     </p>}
     {pastSessionId && !attemptRows.length && <p className="dash-loading">No attempts in this session.</p>}
-    {attemptRows.length > 0 &&
-      <section id="attempts" className="dash-card dash-attempts" aria-labelledby="attempts-heading">
-        <div className="dash-attempts-header">
-          <h2 id="attempts-heading">Attempts</h2>
-          <div className="dash-attempt-filters" role="group" aria-label="Filter attempts">
-            <button type="button" aria-pressed={!pendingOnly} onClick={() => setPendingOnly(false)}>All attempts</button>
-            <button type="button" aria-pressed={pendingOnly} onClick={() => setPendingOnly(true)}>To review ({pendingAttempts.length})</button>
-          </div>
-        </div>
-        {playError && !editing && <p className="dash-load-error" role="alert">{playError}</p>}
-        <div className="dash-table-wrap"><table className="dash-results"><thead><tr><th>Word</th><th>Target</th><th>Transcription</th><th>Actions</th></tr></thead><tbody>
-          {!visibleAttempts.length && <tr><td colSpan="4">No pending attempts.</td></tr>}
-          {visibleAttempts.map(({ sample, result }) => {
-            const correction = result.clinician_transcription
-            const analysis = attemptAnalysis(result)
-            const alignment = analysis.alignment
-            const differences = alignment.filter(row => row.kind !== 'match')
-            return <tr key={sample.id}>
-              <td><strong>{sample.target_word}</strong></td>
-              <td><PhoneSequence target phones={analysis.selected_expected_phones ?? analysis.expected_phones}
-                alignment={alignment.filter(row => row.expected_phone != null)} /></td>
-              <td>
-                <PhoneSequence phones={correction?.phones ?? result.recognition.recognized_phones}
-                  alignment={alignment.filter(row => row.recognized_phone != null)} />
-                {differences.length > 0 && <span className="dash-result-details">{differences.map((row, index) =>
-                  <span key={index}>{describeDifference(row)}.{' '}</span>)}</span>}
-              </td>
-              <td><div className="dash-attempt-actions">
-                <button className="dash-play" onClick={() => play(sample)} aria-label={`Play ${sample.target_word} recording`}><img src={dashboardPlay} alt=""/></button>
-                <button className="dash-text-button" aria-label={`Edit transcription for ${sample.target_word}`} onClick={() => {
-                  setPlayError('')
-                  setEditing({ sample, result, key: sessionKey, label: completedAt ? `${label} · ${formatSessionDate(completedAt)}` : label })
-                }}>Edit</button>
-              </div></td>
-            </tr>
-          })}
-        </tbody></table></div>
-      </section>
-    }
+    {attemptRows.length > 0 && <AttemptsTable rows={attemptRows.map(row => ({ ...row, reviewed: Boolean(row.result.clinician_transcription) }))}
+      error={!editing && playback.error} renderRow={({ sample, result }) =>
+        <AttemptRow key={sample.id} word={sample.target_word} result={result}
+          playing={playback.playing === sample.audio_url} onPlay={() => play(sample)} onEdit={() => {
+          playback.clearError()
+          setEditing({ sample, result, key: sessionKey, label: completedAt ? `${label} · ${formatSessionDate(completedAt)}` : label })
+        }} />} />}
     {editing && <TranscriptionEditor sample={editing.sample} result={editing.result} patientName={patient.name}
       sessionLabel={editing.label}
-      play={() => play(editing.sample)} playError={playError} onSave={saveTranscription}
-      onClose={() => { setPlayError(''); setEditing(null) }} />}
+      play={() => play(editing.sample)} playing={playback.playing === editing.sample.audio_url}
+      playError={playback.error} onSave={saveTranscription}
+      onClose={() => { playback.clearError(); setEditing(null) }} />}
   </>
 }

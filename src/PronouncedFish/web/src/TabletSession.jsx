@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react'
+import { liveRequest, useLive } from './live-api'
+import WordArt from './WordArt'
+import childBrand from './assets/child-brand.svg'
+import recorderUrl from './live-microphone.js?url'
+
+const tokenKey = 'pronouncedfish:paired-tablet'
+
+async function encodeWav(frames, rate) {
+  if (!frames.length) throw Error('No audio was captured.')
+  const sampleRate = 16000
+  const resampler = new OfflineAudioContext(1, Math.round(frames.length * sampleRate / rate), sampleRate)
+  const source = resampler.createBufferSource()
+  source.buffer = resampler.createBuffer(1, frames.length, rate)
+  source.buffer.copyToChannel(frames, 0)
+  source.connect(resampler.destination)
+  source.start()
+  const audio = (await resampler.startRendering()).getChannelData(0)
+  const buffer = new ArrayBuffer(44 + audio.length * 2)
+  const view = new DataView(buffer)
+  const ascii = (offset, value) => Array.from(value).forEach((letter, index) => view.setUint8(offset + index, letter.charCodeAt(0)))
+  ascii(0, 'RIFF'); ascii(8, 'WAVEfmt '); ascii(36, 'data')
+  view.setUint32(4, buffer.byteLength - 8, true)
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  view.setUint32(40, audio.length * 2, true)
+  audio.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 32767, true))
+  return new Blob([buffer], { type: 'audio/wav' })
+}
+
+export default function TabletSession() {
+  const [token, setToken] = useState(() => localStorage.getItem(tokenKey))
+  const [code, setCode] = useState('')
+  const [enabled, setEnabled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [pending, setPending] = useState(null)
+  const microphone = useRef(null)
+  const active = useRef(null)
+  const [session, connection] = useLive(token ? `/tablet?ready=${enabled}` : null, token)
+
+  useEffect(() => {
+    if (connection?.status === 401) {
+      localStorage.removeItem(tokenKey)
+      setToken(null)
+      setEnabled(false)
+      setPending(null)
+      setMessage('Pair this iPad again.')
+    }
+  }, [connection])
+
+  useEffect(() => {
+    if (enabled) return () => {
+      microphone.current?.stream.getTracks().forEach(track => track.stop())
+      microphone.current?.context.close()
+      microphone.current = null
+      active.current = null
+    }
+  }, [enabled])
+
+  useEffect(() => {
+    const mic = microphone.current
+    if (!mic || !enabled) return
+    if (session?.phase === 'starting' && session.attempt_id !== active.current?.aid && !pending) {
+      const capture = { sid: session.id, aid: session.attempt_id }
+      active.current = capture
+      mic.track.enabled = true
+      mic.node.port.postMessage('start')
+    } else if (active.current && session?.attempt_id !== active.current.aid) {
+      mic.track.enabled = false
+      mic.node.port.postMessage('discard')
+      active.current = null
+    } else if (session?.phase === 'uploading' && active.current) {
+      mic.node.port.postMessage('stop')
+    }
+  }, [session, enabled, pending])
+
+  useEffect(() => {
+    if (!pending || !token) return
+    const controller = new AbortController()
+    let timer
+    async function upload() {
+      try {
+        await liveRequest(`/tablet/${pending.sid}/${pending.aid}`, {
+          method: 'PUT', body: pending.wav, token, signal: controller.signal,
+        })
+        if (!controller.signal.aborted) {
+          setPending(null)
+          setMessage('')
+        }
+      } catch (reason) {
+        if (controller.signal.aborted) return
+        if (reason.status && reason.status < 500) {
+          setPending(null)
+          setMessage(reason.message)
+        } else {
+          setMessage('Reconnecting to save the recording…')
+          timer = setTimeout(upload, 1200)
+        }
+      }
+    }
+    upload()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [pending, token])
+
+  async function join(event) {
+    event.preventDefault()
+    setBusy(true)
+    setMessage('')
+    try {
+      const pair = await liveRequest('/join', { method: 'POST', body: { code } })
+      localStorage.setItem(tokenKey, pair.token)
+      setToken(pair.token)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function enableMicrophone() {
+    setBusy(true)
+    setMessage('')
+    let context, stream
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Error('Open the secure iPad link to use the microphone.')
+      context = new AudioContext()
+      const resumed = context.resume()
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } })
+      const [track] = stream.getAudioTracks()
+      track.enabled = false
+      await resumed
+      await context.audioWorklet.addModule(recorderUrl)
+      const source = context.createMediaStreamSource(stream)
+      const node = new AudioWorkletNode(context, 'prompt-recorder')
+      source.connect(node).connect(context.destination)
+      node.port.onmessage = async ({ data }) => {
+        const capture = active.current
+        if (!capture) return
+        try {
+          if (data === 'started') {
+            await liveRequest(`/tablet/${capture.sid}/${capture.aid}/start`, { method: 'POST', token })
+          } else {
+            track.enabled = false
+            const wav = await encodeWav(data, context.sampleRate)
+            if (active.current === capture) setPending({ ...capture, wav })
+          }
+        } catch (error) {
+          setMessage(error.message)
+        }
+      }
+      context.onstatechange = () => {
+        if (context.state !== 'running') setEnabled(false)
+      }
+      track.addEventListener('ended', () => setEnabled(false))
+      microphone.current = { context, stream, node, track }
+      setEnabled(true)
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop())
+      context?.close()
+      setMessage(error.name === 'NotAllowedError' ? 'Allow microphone access to record.' : error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const recording = enabled && !pending && session?.phase === 'recording'
+  return <main className="practice-screen">
+    <header className="child-prompt-heading">
+      <div><img src={childBrand} alt="" /><h1>{token && session ? 'What do you see?' : 'PronouncedFish'}</h1></div>
+      {token && session && <span className="picture-progress">Picture {session.index + 1} of {session.count}</span>}
+    </header>
+    <div className={token && session ? 'practice-layout' : 'live-tablet-waiting'}>
+      {token && session && <div className="picture-card"><WordArt word={session.word} /></div>}
+      <div className="interaction"><div className="interaction-inner">
+        {!token ? <form className="live-pair-form" onSubmit={join}>
+          <label>Pairing code<input value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" required /></label>
+          <button className="restart-button" disabled={busy}>Join</button>
+        </form> : !enabled ? <button className="restart-button" disabled={busy} onClick={enableMicrophone}>Enable microphone</button>
+          : <p role="status">{pending ? 'Saving…' : recording ? 'Recording' : session ? 'Ready' : 'Waiting for the SLP'}</p>}
+        {(message || (connection && connection.status !== 401)) && <p className="error" role="alert">{message || 'Connecting to the laptop…'}</p>}
+      </div></div>
+    </div>
+  </main>
+}

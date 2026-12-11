@@ -4,4 +4,5 @@ web/.vite/
 /saved_results.json
 /history.json
 /clinician_transcriptions.json
+/live_sessions/
 /audio/manifest.json
