@@ -32,6 +32,7 @@
 .caseload-list small,.caseload-list time{display:block;margin-top:3px;color:#526b80;font-size:12px;font-weight:400}
 .caseload-list td:last-child{text-align:right}
 .caseload-client{display:flex;align-items:center;gap:9px}
+.caseload-title-link{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:44px;color:inherit;text-decoration:none}
 .caseload-empty{padding:20px;color:#526b80}
 .workspace-record-details{border-top:1px solid #e1e8ee;padding:0 20px}
 .workspace-record-details summary{min-height:44px;padding-block:13px;color:var(--workspace-action);font-weight:650;cursor:pointer}

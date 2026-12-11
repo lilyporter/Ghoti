@@ -76,13 +76,19 @@ function SessionList({ record, query = '' }) {
   return <>
     {visible.length ? <div className="dash-table-wrap"><table>
       <thead><tr><th scope="col">Session</th>{global && <th scope="col">Client</th>}<th scope="col">To review</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
-      <tbody>{visible.map(({ id, title, completed_at, attempts }) => <tr key={id}>
-        <th scope="row"><strong>{title}</strong>{completed_at && <time dateTime={completed_at}>{formatSessionDate(completed_at)}</time>}</th>
-        {global && <td>{patient.name}</td>}
-        <td>{attempts.filter(attempt => !attempt.clinician_transcription).length} of {attempts.length}</td>
-        <td><a className="caseload-record-link" href={`${clientPath(patient)}/sessions/${encodeURIComponent(id)}?${returnParams}`}
-          aria-label={`Review ${title} for ${patient.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
-      </tr>)}</tbody>
+      <tbody>{visible.map(({ id, title, completed_at, attempts }) => {
+        const href = `${clientPath(patient)}/sessions/${encodeURIComponent(id)}${returnParams.size ? `?${returnParams}` : ''}`
+        return <tr key={id}>
+          <th scope="row"><a className="caseload-title-link" href={href}>
+            <strong className="dash-action-label">{title}</strong>
+            {completed_at && <time dateTime={completed_at}>{formatSessionDate(completed_at)}</time>}
+          </a></th>
+          {global && <td>{patient.name}</td>}
+          <td>{attempts.filter(attempt => !attempt.clinician_transcription).length} of {attempts.length}</td>
+          <td><a className="caseload-record-link" href={href}
+            aria-label={`Review ${title} for ${patient.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
+        </tr>
+      })}</tbody>
     </table></div> : <p className="caseload-empty" role={error ? 'alert' : 'status'}>
       {error ? 'Could not load sessions.' : !hasRecordings ? 'No recorded sessions.' : sessionData ? 'No sessions found.' : 'Loading sessions…'}
     </p>}
@@ -125,13 +131,17 @@ function Caseload({ sessionsPage }) {
     <section className="dash-card caseload-list" aria-labelledby="workspace-list-heading">
       {sessionsPage ? <SessionList query={query} /> : people.length ? <div className="dash-table-wrap"><table>
         <thead><tr><th scope="col">Client</th><th scope="col">Active target</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
-        <tbody>{people.map(({ patient, goals }) => <tr key={patient.id}>
-          <th scope="row"><div className="caseload-client"><span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
-            <div><strong>{patient.name}</strong><small>Age {patient.age}</small></div></div></th>
-          <td><strong>{goals[0]?.sound ?? '—'}</strong><small>{goals[0]?.title}</small></td>
-          <td><a className="caseload-record-link" href={`${clientPath(patient)}${window.location.search}`}
-            aria-label={`Open ${patient.name}’s record`}><span className="dash-action-label">Open record</span><span aria-hidden="true">→</span></a></td>
-        </tr>)}</tbody>
+        <tbody>{people.map(({ patient, goals }) => {
+          const href = `${clientPath(patient)}${window.location.search}`
+          return <tr key={patient.id}>
+            <th scope="row"><div className="caseload-client"><span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+              <a className="caseload-title-link" href={href}><strong className="dash-action-label">{patient.name}</strong><small>Age {patient.age}</small></a>
+            </div></th>
+            <td><strong>{goals[0]?.sound ?? '—'}</strong><small>{goals[0]?.title}</small></td>
+            <td><a className="caseload-record-link" href={href}
+              aria-label={`Open ${patient.name}’s record`}><span className="dash-action-label">Open record</span><span aria-hidden="true">→</span></a></td>
+          </tr>
+        })}</tbody>
       </table></div> : <p className="caseload-empty" role="status">No clients match “{query}”.</p>}
     </section>
   </>
