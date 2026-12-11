@@ -1,0 +1,37 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="37" height="29.6" viewBox="0 0 37 29.6" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Bubbles mascot">
+<path id="Tail petals" d="M24.42 19.664C29.507 9.86765 34.7211 11.2874 31.1602 17.5344C35.4841 21.5097 32.0504 29.3184 24.42 19.664Z" fill="#0758BF"/>
+<path id="Crown fin" d="M13.0733 8.38667L14.5533 3.85664C15.2111 2.71393 15.9511 2.91799 16.7733 4.46881L18.2533 2.14258C18.9111 1.89771 19.5278 2.63231 20.1033 4.34637L21.9533 3.12204C22.6111 2.71393 23.1867 3.24448 23.68 4.71367L24.42 8.38667H13.0733Z" fill="#0758BF"/>
+<ellipse id="Round body" cx="18.5617" cy="17.02" rx="10.6683" ry="10.73" fill="#1672E8"/>
+<ellipse id="Soft face" cx="18.685" cy="16.9583" rx="8.57167" ry="7.585" fill="#A4DBFC"/>
+<path id="Paddle fin" d="M10.6067 15.3013C6.686 12.9677 4.31727 13.1689 3.50046 15.9049C2.84702 19.3651 4.07223 21.1757 7.17609 21.3367L10.6067 18.4397V15.3013Z" fill="#66BEF7"/>
+<ellipse id="Paddle fin_2" cx="29.6" cy="17.5133" rx="3.20667" ry="3.57667" fill="#66BEF7"/>
+<circle id="Freckle" cx="10.4833" cy="22.6933" r="0.37" fill="#0758BF"/>
+<circle id="Freckle_2" cx="12.58" cy="23.68" r="0.37" fill="#0758BF"/>
+<circle id="Freckle_3" cx="14.8" cy="22.6933" r="0.37" fill="#0758BF"/>
+<circle id="Freckle_4" cx="22.94" cy="21.7067" r="0.37" fill="#0758BF"/>
+<circle id="Freckle_5" cx="25.16" cy="22.6933" r="0.37" fill="#0758BF"/>
+<circle id="Freckle_6" cx="27.1333" cy="21.7067" r="0.37" fill="#0758BF"/>
+<g id="Eye expression" clip-path="url(#clip0_0_11)">
+<ellipse id="Integrated eye" cx="15.4167" cy="12.7033" rx="1.35667" ry="1.48" fill="#123C61"/>
+<circle id="Eye sparkle" cx="15.1083" cy="12.025" r="0.431667" fill="white"/>
+</g>
+<g id="Eye expression_2" clip-path="url(#clip1_0_11)">
+<ellipse id="Integrated eye_2" cx="21.2133" cy="12.7033" rx="1.35667" ry="1.48" fill="#123C61"/>
+<circle id="Eye sparkle_2" cx="20.905" cy="12.025" r="0.431667" fill="white"/>
+</g>
+<ellipse id="Cheek" cx="13.5667" cy="16.0333" rx="1.35667" ry="0.74" fill="#F49C85"/>
+<ellipse id="Cheek_2" cx="23.495" cy="15.91" rx="0.925" ry="0.616667" fill="#F49C85"/>
+<path id="Open smile" d="M15.7867 16.145C18.0067 16.7024 20.3089 16.5829 22.6933 15.7867C22.57 21.4004 16.8967 21.8781 15.7867 16.145Z" fill="#123C61"/>
+<path id="Smile highlight" d="M16.5267 16.28C18.1711 16.7582 19.9389 16.7582 21.83 16.28L21.2133 17.2363C19.5689 17.4754 18.1711 17.4355 17.02 17.1168L16.5267 16.28Z" fill="white"/>
+<ellipse id="Tongue" cx="19.3633" cy="19.425" rx="1.72667" ry="0.678333" fill="#F58291"/>
+</g>
+<defs>
+<clipPath id="clip0_0_11">
+<rect width="3.33" height="3.33" fill="white" transform="translate(14.06 11.2233)"/>
+</clipPath>
+<clipPath id="clip1_0_11">
+<rect width="3.33" height="3.33" fill="white" transform="translate(19.8567 11.2233)"/>
+</clipPath>
+</defs>
+</svg>

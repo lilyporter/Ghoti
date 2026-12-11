@@ -1,0 +1,49 @@
+.dashboard.workspace-shell{--workspace-action:#19595c;display:block}
+.workspace-header{display:flex;align-items:center;gap:clamp(12px,3vw,36px);flex-wrap:wrap;min-height:68px;padding:0 max(22px,calc((100% - 1188px) / 2));border-bottom:1px solid #e1e8ee;background:#fff}
+.workspace-brand{gap:7px;padding:0;color:inherit;font-size:17px;text-decoration:none}
+.workspace-brand img{display:block;flex:none}
+.workspace-header nav,.workspace-client-nav{display:flex;gap:6px}
+.workspace-header nav a,.workspace-client-nav a,.workspace-back,.caseload-record-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--workspace-action);font-weight:650;text-decoration:none}
+.workspace-header nav a,.workspace-client-nav a{padding-inline:12px;border-block:2px solid transparent}
+.workspace-header nav a[aria-current],.workspace-client-nav a[aria-current]{border-bottom-color:currentColor}
+.workspace-header nav a:not([aria-current]):hover,.workspace-client-nav a:not([aria-current]):hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.workspace-shell a:focus-visible,.workspace-shell summary:focus-visible{outline:2px solid var(--workspace-action);outline-offset:2px}
+.workspace-clinician{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px}
+.workspace-clinician .dash-avatar{background:#edf1f3;color:#526b80}
+.workspace-back{margin:-10px 0 12px -8px;padding-inline:8px;border-radius:8px}
+.caseload-empty .workspace-back{margin-top:4px;margin-bottom:0}
+.workspace-client-nav{margin:18px 0 22px;padding-bottom:10px;border-bottom:1px solid #dce5ec}
+.workspace-review-count{margin-left:auto;color:#526b80;font-weight:600}
+.workspace-review-heading{margin-bottom:24px}
+.workspace-shell .dash-attempt-filters button[aria-pressed]{min-height:44px;border-radius:0;background:transparent}
+.workspace-shell .dash-attempt-filters button[aria-pressed]:hover,.workspace-shell .dash-attempt-filters button[aria-pressed="true"]{color:var(--workspace-action);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.workspace-shell .dash-results .dash-text-button{color:var(--workspace-action);min-height:44px;padding-inline:5px}
+.workspace-list-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.workspace-title{font-size:30px;font-weight:750}
+.caseload-list{overflow:hidden}
+.caseload-search{display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid #d5e2ea;border-radius:8px;background:#fff}
+.caseload-search:focus-within{outline:2px solid var(--workspace-action);outline-offset:1px}
+.caseload-search input{width:min(220px,50vw);min-height:44px;border:0;outline:0;background:transparent;font:inherit;color:#18374b}
+.caseload-list table{width:100%;border-collapse:collapse;text-align:left}
+.caseload-list th,.caseload-list td{padding:11px 20px;font-size:13px}
+.caseload-list thead th{background:#f3f7fa;color:#526b80;font-weight:650}
+.caseload-list tbody tr{border-top:1px solid #e1e8ee}
+.caseload-list tbody tr:hover{background:#f4f9fd}
+.caseload-list small,.caseload-list time{display:block;margin-top:3px;color:#526b80;font-size:12px;font-weight:400}
+.caseload-list td:last-child{text-align:right}
+.caseload-client{display:flex;align-items:center;gap:9px}
+.caseload-title-link{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:44px;color:inherit;text-decoration:none}
+.caseload-empty{padding:20px;color:#526b80}
+.workspace-record-details{border-top:1px solid #e1e8ee;padding:0 20px}
+.workspace-record-details summary{min-height:44px;padding-block:13px;color:var(--workspace-action);font-weight:650;cursor:pointer}
+.workspace-record-details .dash-card{margin:0 0 14px}
+.workspace-record-details .dash-clinical-notes{margin:0;padding:0 0 18px}
+.ipa-editor .workspace-editor-context{margin-top:3px;color:#526b80;font-size:13px}
+.dash-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:700px){
+  .workspace-header{min-height:0;gap:0 14px;padding-inline:14px}
+  .workspace-header .workspace-clinician{display:none}
+  .caseload-list th,.caseload-list td{padding-inline:10px}
+  .workspace-review-count{margin-left:0}
+  .workspace-shell .dash-attempt-actions{gap:3px}
+}

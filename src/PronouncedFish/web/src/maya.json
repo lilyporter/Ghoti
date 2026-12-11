@@ -1,16 +1,33 @@
 {
+  "patient": {
+    "id": "maya-chen",
+    "name": "Maya Chen",
+    "initials": "MC",
+    "age": 7,
+    "language": "English (US)"
+  },
+  "clinician": {
+    "id": "jordan-lee",
+    "name": "Jordan Lee",
+    "initials": "JL",
+    "credential": "SLP",
+    "role": "Clinician"
+  },
   "goals": [
     {
+      "id": "initial-s-words",
       "sound": "/s/",
       "title": "Initial sounds in words",
       "target": 80
     },
     {
+      "id": "final-s-words",
       "sound": "/s/",
       "title": "Final sounds in words",
       "target": 80
     },
     {
+      "id": "sh-phrases",
       "sound": "/ʃ/",
       "title": "Short phrases",
       "target": 75
@@ -27,12 +44,16 @@
   },
   "notes": [
     {
+      "id": "initial-s-session",
+      "createdAt": "2026-10-07T10:35:00-04:00",
       "date": "Oct 7 · 10:35 AM",
       "author": "Jordan Lee",
       "title": "A little more independence",
       "text": "Maya started initial /s/ words with fewer reminders today. A mirror cue helped her keep airflow steady. Continue word practice before moving to phrases."
     },
     {
+      "id": "home-practice-check-in",
+      "createdAt": "2026-10-03T14:15:00-04:00",
       "date": "Oct 3 · 2:15 PM",
       "author": "Jordan Lee",
       "title": "Home practice check-in",

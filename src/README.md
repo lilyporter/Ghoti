@@ -89,11 +89,18 @@ python -m uvicorn PronouncedFish.api.main:app --host 127.0.0.1 --port 8000 --no-
 npm --prefix PronouncedFish/web run dev
 ```
 
-On `/slp`, use **Edit** beside an attempt to replay the recording and correct
-its transcription. Type or click a key to enter IPA at the cursor. Use Shift
-for more symbols, or paste IPA directly. The saved clinician transcription
-updates the comparison and the original model output stays visible. Use
-**Restore model output** and save to clear a previous correction.
+Open `/slp` to search the caseload. Open a client to see their session history
+and practice plan, or use **All sessions** to find a recording across clients.
+Opening a recording takes you to its own review page with a link back to the list.
+The existing recordings belong to Maya's demo record. Other
+fictional clients have their own goals and practice plans. Plan edits are
+stored as JSON in the browser. The iPad recording playlist uses the local
+playlist file.
+
+In a session, use **Edit** beside an attempt to replay the recording and
+correct its transcription. Type or click a key to enter IPA at the cursor.
+Use Shift for more symbols, or paste IPA directly. **Restore model output**
+clears a previous correction when saved.
 
 ## Sources
 

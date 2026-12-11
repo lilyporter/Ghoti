@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="74" height="60.1194" viewBox="0 0 74 60.1194" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Sun reference illustration" clip-path="url(#clip0_0_5)">
+<path id="Sun rays" d="M37.0067 2.77612V7.40209M37.0067 51.8114V56.4373M10.1761 29.6067H14.8021M59.2113 29.6067H63.8373M18.0402 10.6403L21.5097 14.1097M52.5037 45.1037L55.9732 48.5732M18.0402 48.5732L21.5097 45.1037M52.5037 14.1097L55.9732 10.6403" stroke-width="2.77612" stroke-linecap="round" stroke="#F2B633"/>
+<circle id="Sun" cx="36.9978" cy="29.5978" r="17.8048" fill="#FFD36B"/>
+<ellipse id="Sun highlight" cx="29.7629" cy="16.8872" rx="4.85597" ry="2.54403" transform="rotate(-30 29.7629 16.8872)" fill="#FFE8A4"/>
+<rect id="Cloud" x="3.46901" y="40.9242" width="25.9" height="8.55709" rx="4.27855" fill="white"/>
+<circle id="Cloud puff" cx="16.1869" cy="41.8537" r="6.24403" fill="white"/>
+<rect id="Cloud_2" x="53.1903" y="23.5903" width="19.6571" height="6.47612" rx="3.23806" fill="white"/>
+<circle id="Cloud puff_2" cx="62.6657" cy="24.2821" r="4.85597" fill="white"/>
+</g>
+<defs>
+<clipPath id="clip0_0_5">
+<rect width="74" height="60.1194" fill="white"/>
+</clipPath>
+</defs>
+</svg>

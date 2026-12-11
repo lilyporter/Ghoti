@@ -1,0 +1,180 @@
+import React, { useEffect, useState } from 'react'
+import SessionDashboard, { ProgressHistory, formatSessionDate } from './SessionDashboard'
+import PracticePlan from './PracticePlan'
+import brandIcon from './assets/workspace-brand.svg'
+import searchIcon from './assets/caseload-search.svg'
+import maya from './maya.json'
+import caseload from './caseload.json'
+import './dashboard.css'
+import './clinician-workspace.css'
+
+const clients = [maya, ...caseload.map(({ goals, practice, ...patient }) => ({ patient, goals, practice }))]
+const clientPath = patient => `/slp/clients/${patient.id}`
+
+function WorkspaceHeader({ sessionsPage }) {
+  const { clinician } = maya
+  return <header className="workspace-header">
+    <a className="dash-brand workspace-brand" href="/slp"><img src={brandIcon} alt="" />PronouncedFish</a>
+    <nav aria-label="Clinician workspace">
+      <a href="/slp" aria-current={!sessionsPage ? 'location' : undefined}>Caseload</a>
+      <a href="/slp/sessions" aria-current={sessionsPage ? 'location' : undefined}>All sessions</a>
+    </nav>
+    <div className="workspace-clinician"><span className="dash-avatar small" aria-hidden="true">{clinician.initials}</span>
+      <span>{clinician.name}, {clinician.credential}</span>
+    </div>
+  </header>
+}
+
+function BackLink({ href, children }) {
+  return <a className="workspace-back" href={href}><span aria-hidden="true">←</span><span className="dash-action-label">{children}</span></a>
+}
+
+function ClientHeader({ record, practicePage, caseloadHref }) {
+  const { patient } = record
+  const path = clientPath(patient)
+  return <>
+    <BackLink href={caseloadHref}>Back to caseload</BackLink>
+    <div className="dash-profile">
+      <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+      <div><h1>{patient.name}</h1><p>Age {patient.age} · {patient.language}</p></div>
+    </div>
+    <nav className="workspace-client-nav" aria-label={`${patient.name}’s record`}>
+      <a href={`${path}${window.location.search}`} aria-current={practicePage ? undefined : 'page'}>Sessions</a>
+      <a href={`${path}/practice${window.location.search}`} aria-current={practicePage ? 'page' : undefined}>Practice plan</a>
+    </nav>
+  </>
+}
+
+function SessionList({ record, query = '' }) {
+  const global = !record
+  const patient = record?.patient ?? maya.patient
+  const hasRecordings = patient.id === maya.patient.id
+  const [sessionData, setSessionData] = useState(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!hasRecordings) return
+    const controller = new AbortController()
+    const get = async path => {
+      const response = await fetch(path, { signal: controller.signal })
+      if (!response.ok) throw Error()
+      return response.json()
+    }
+    Promise.all([get('/api/analysis'), get('/api/history')])
+      .then(([current, history]) => setSessionData({ current, history }))
+      .catch(reason => { if (reason.name !== 'AbortError') setError(true) })
+    return () => controller.abort()
+  }, [hasRecordings])
+  const latest = sessionData?.current
+  const currentAttempts = latest?.results ?? []
+  const sessions = [
+    ...(currentAttempts.length ? [{ id: 'current', title: 'Sunny Reef', completed_at: latest.completed_at, attempts: currentAttempts }] : []),
+    ...(sessionData?.history ?? []).map((session, index) => ({ ...session, title: `Session ${index + 1}` })).reverse(),
+  ]
+  const visible = !global || patient.name.toLowerCase().includes(query.trim().toLowerCase()) ? sessions : []
+  const returnParams = new URLSearchParams(window.location.search)
+  if (global) returnParams.set('from', 'all')
+  return <>
+    {visible.length ? <div className="dash-table-wrap"><table>
+      <thead><tr><th scope="col">Session</th>{global && <th scope="col">Client</th>}<th scope="col">To review</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
+      <tbody>{visible.map(({ id, title, completed_at, attempts }) => {
+        const href = `${clientPath(patient)}/sessions/${encodeURIComponent(id)}${returnParams.size ? `?${returnParams}` : ''}`
+        return <tr key={id}>
+          <th scope="row"><a className="caseload-title-link" href={href}>
+            <strong className="dash-action-label">{title}</strong>
+            {completed_at && <time dateTime={completed_at}>{formatSessionDate(completed_at)}</time>}
+          </a></th>
+          {global && <td>{patient.name}</td>}
+          <td>{attempts.filter(attempt => !attempt.clinician_transcription).length} of {attempts.length}</td>
+          <td><a className="caseload-record-link" href={href}
+            aria-label={`Review ${title} for ${patient.name}`}><span className="dash-action-label">Review</span><span aria-hidden="true">→</span></a></td>
+        </tr>
+      })}</tbody>
+    </table></div> : <p className="caseload-empty" role={error ? 'alert' : 'status'}>
+      {error ? 'Could not load sessions.' : !hasRecordings ? 'No recorded sessions.' : sessionData ? 'No sessions found.' : 'Loading sessions…'}
+    </p>}
+    {!global && <>
+      {sessionData?.history.length > 0 && <details className="workspace-record-details">
+        <summary>Sound-level trends</summary><ProgressHistory history={sessionData.history} />
+      </details>}
+      {record.notes?.length > 0 && <details className="workspace-record-details">
+        <summary>Clinical notes</summary>
+        <div className="dash-clinical-notes">{record.notes.map(note => <article key={note.id}>
+          <div><strong>{note.title}</strong><span>{note.author} · <time dateTime={note.createdAt}>{note.date}</time></span></div>
+          <p>{note.text}</p>
+        </article>)}</div>
+      </details>}
+    </>}
+  </>
+}
+
+function Caseload({ sessionsPage }) {
+  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
+  const people = clients.filter(({ patient }) => patient.name.toLowerCase().includes(query.trim().toLowerCase()))
+
+  function search(value) {
+    setQuery(value)
+    const url = new URL(window.location.href)
+    if (value) url.searchParams.set('q', value)
+    else url.searchParams.delete('q')
+    window.history.replaceState(null, '', url)
+  }
+
+  return <>
+    <div className="workspace-list-heading">
+      <h1 id="workspace-list-heading" className="workspace-title">{sessionsPage ? 'All sessions' : 'Caseload'}</h1>
+      <label className="caseload-search">
+        <img src={searchIcon} alt="" />
+        <input type="search" aria-label="Search clients" placeholder="Search clients" value={query}
+          onChange={event => search(event.target.value)} />
+      </label>
+    </div>
+    <section className="dash-card caseload-list" aria-labelledby="workspace-list-heading">
+      {sessionsPage ? <SessionList query={query} /> : people.length ? <div className="dash-table-wrap"><table>
+        <thead><tr><th scope="col">Client</th><th scope="col">Active target</th><th scope="col"><span className="dash-sr-only">Open</span></th></tr></thead>
+        <tbody>{people.map(({ patient, goals }) => {
+          const href = `${clientPath(patient)}${window.location.search}`
+          return <tr key={patient.id}>
+            <th scope="row"><div className="caseload-client"><span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+              <a className="caseload-title-link" href={href}><strong className="dash-action-label">{patient.name}</strong><small>Age {patient.age}</small></a>
+            </div></th>
+            <td><strong>{goals[0]?.sound ?? '—'}</strong><small>{goals[0]?.title}</small></td>
+            <td><a className="caseload-record-link" href={href}
+              aria-label={`Open ${patient.name}’s record`}><span className="dash-action-label">Open record</span><span aria-hidden="true">→</span></a></td>
+          </tr>
+        })}</tbody>
+      </table></div> : <p className="caseload-empty" role="status">No clients match “{query}”.</p>}
+    </section>
+  </>
+}
+
+export default function ClinicianWorkspace({ samples, sampleError }) {
+  const path = window.location.pathname.replace(/\/$/, '')
+  const sessionsPage = path === '/slp/sessions'
+  const match = path.match(/^\/slp\/clients\/([^/]+)(?:\/practice|\/sessions\/([^/]+))?$/)
+  const record = clients.find(({ patient }) => patient.id === match?.[1])
+  const practicePage = Boolean(match && path.endsWith('/practice'))
+  const sessionId = match?.[2]
+  const hasRecordings = record?.patient.id === maya.patient.id
+  const params = new URLSearchParams(window.location.search)
+  const fromAll = params.get('from') === 'all'
+  const query = params.get('q')
+  const search = query ? `?${new URLSearchParams({ q: query })}` : ''
+
+  return <div className="dashboard workspace-shell">
+    <WorkspaceHeader sessionsPage={sessionsPage || Boolean(sessionId && fromAll)} />
+    <main className="dash-content">
+        {record && sessionId ? <>
+          <BackLink href={`${fromAll ? '/slp/sessions' : clientPath(record.patient)}${search}`}>
+            {fromAll ? 'Back to all sessions' : `Back to ${record.patient.name.split(' ')[0]}’s sessions`}
+          </BackLink>
+          {hasRecordings ? <SessionDashboard samples={samples} sampleError={sampleError} record={record} sessionId={sessionId} />
+            : <><h1>{record.patient.name}</h1><p>Session unavailable.</p></>}
+        </> : record ? <>
+          <ClientHeader record={record} practicePage={practicePage} caseloadHref={`/slp${search}`} />
+          {practicePage ? <PracticePlan key={record.patient.id} patient={record.patient} goals={record.goals} practice={record.practice} />
+            : <section className="dash-card caseload-list" aria-label="Recorded sessions"><SessionList record={record} /></section>}
+        </> : path === '/slp' || sessionsPage ? <Caseload sessionsPage={sessionsPage} />
+          : <section className="dash-card caseload-empty"><h1>Page unavailable</h1><BackLink href="/slp">Back to caseload</BackLink></section>}
+    </main>
+  </div>
+}

@@ -23,7 +23,7 @@ function formatTranscription(phones) {
     ? compact : phones.join(' ')
 }
 
-export default function TranscriptionEditor({ sample, result, play, playError, onSave, onClose }) {
+export default function TranscriptionEditor({ sample, result, patientName, sessionLabel, play, playError, onSave, onClose }) {
   const dialog = useRef(null)
   const entry = useRef(null)
   const [shiftHeld, setShiftHeld] = useState(false)
@@ -134,7 +134,8 @@ export default function TranscriptionEditor({ sample, result, play, playError, o
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={save}>
       <header className="ipa-editor-header">
-        <h2 id="ipa-editor-title">Edit transcription <span>· {sample.target_word}</span></h2>
+        <div><h2 id="ipa-editor-title">Edit transcription <span>· {sample.target_word}</span></h2>
+          <p className="workspace-editor-context">{patientName} · {sessionLabel}</p></div>
         <button type="button" className="ipa-play" onClick={play}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg>
           Play recording
