@@ -102,6 +102,33 @@ correct its transcription. Type or click a key to enter IPA at the cursor.
 Use Shift for more symbols, or paste IPA directly. **Restore model output**
 clears a previous correction when saved.
 
+### Live laptop and iPad sessions
+
+Use the same local network. Start FastAPI on laptop loopback with proxy headers
+enabled (Uvicorn's default). Vite forwards the device address so the clinician
+controls and recording review stay on the laptop.
+
+Safari needs trusted HTTPS for the iPad microphone. In the frontend terminal,
+set these variables before running Vite with a certificate that the iPad trusts
+and that covers the laptop's LAN address and `localhost` or `127.0.0.1`.
+
+```powershell
+$env:PRONOUNCEDFISH_TLS_CERT = 'C:\path\to\certificate.pem'
+$env:PRONOUNCEDFISH_TLS_KEY = 'C:\path\to\private-key.pem'
+npm --prefix PronouncedFish/web run dev
+```
+
+On the laptop, open `/slp` on loopback, choose a client, and select **New
+session**. Name the session, generate a pairing code, then open `/join` on the
+iPad, enter the code, and enable its microphone. The laptop advances the
+pictures and controls each recording. Live clips are capped at 25 seconds.
+Review a clip with **Trim** to preview and analyze a shorter selection.
+Completed live sessions appear under the client and in **All sessions**. Open a
+live session to rename it, or delete a completed session and its clips.
+The original recordings and session metadata stay in the ignored
+`PronouncedFish/live_sessions/` folder on the laptop. The `/` page still runs
+the prerecorded demo.
+
 ## Sources
 
 - [Pasketti checkpoint and model license](https://huggingface.co/drivendata/pasketti-phonetic/tree/675dfe392a2af7050f1374eeab4458cb1f003b3e)

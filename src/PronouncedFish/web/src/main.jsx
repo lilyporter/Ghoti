@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
 import ClinicianWorkspace from './ClinicianWorkspace'
+import TabletSession from './TabletSession'
 import Mascot from './Mascot'
 import WordArt from './WordArt'
 import childBrand from './assets/child-brand.svg'
@@ -148,4 +149,6 @@ function App() {
   </div>
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(
+  /^\/join\/?$/.test(window.location.pathname) ? <TabletSession /> : <App />,
+)

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 const rows = [
   { q: ['ʔ', 'e͡ɪ'], w: ['w', 'ʍ'], e: ['e', 'ɛ'], r: ['ɹ', 'ɝ'], t: ['t', 'θ'],
@@ -23,7 +24,7 @@ function formatTranscription(phones) {
     ? compact : phones.join(' ')
 }
 
-export default function TranscriptionEditor({ sample, result, patientName, sessionLabel, play, playError, onSave, onClose }) {
+export default function TranscriptionEditor({ sample, result, patientName, sessionLabel, play, playing, playError, onSave, onClose }) {
   const dialog = useRef(null)
   const entry = useRef(null)
   const [shiftHeld, setShiftHeld] = useState(false)
@@ -127,7 +128,7 @@ export default function TranscriptionEditor({ sample, result, patientName, sessi
     }
   }
 
-  return <dialog className="ipa-editor" ref={dialog} aria-labelledby="ipa-editor-title"
+  return createPortal(<dialog className="ipa-editor" ref={dialog} aria-labelledby="ipa-editor-title"
     onKeyDown={event => { if (event.key === 'Shift') setShiftHeld(true) }}
     onKeyUp={event => { if (event.key === 'Shift') setShiftHeld(false) }}
     onBlur={() => setShiftHeld(false)}
@@ -136,9 +137,10 @@ export default function TranscriptionEditor({ sample, result, patientName, sessi
       <header className="ipa-editor-header">
         <div><h2 id="ipa-editor-title">Edit transcription <span>· {sample.target_word}</span></h2>
           <p className="workspace-editor-context">{patientName} · {sessionLabel}</p></div>
-        <button type="button" className="ipa-play" onClick={play}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg>
-          Play recording
+        <button type="button" className="ipa-play" data-playing={Boolean(playing)} onClick={play}>
+          {playing ? <span className="dash-pause-icon" aria-hidden="true" />
+            : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg>}
+          {playing ? 'Pause recording' : 'Play recording'}
         </button>
       </header>
       <dl className="ipa-reference">
@@ -196,5 +198,5 @@ export default function TranscriptionEditor({ sample, result, patientName, sessi
         </button>
       </footer>
     </form>
-  </dialog>
+  </dialog>, document.body)
 }
