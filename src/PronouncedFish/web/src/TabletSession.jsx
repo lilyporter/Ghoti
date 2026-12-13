@@ -172,23 +172,35 @@ export default function TabletSession() {
     }
   }
 
-  const recording = enabled && !pending && session?.phase === 'recording'
-  return <main className="practice-screen">
-    <header className="child-prompt-heading">
-      <div><img src={childBrand} alt="" /><h1>{token && session ? 'What do you see?' : 'PronouncedFish'}</h1></div>
-      {token && session && <span className="picture-progress">Picture {session.index + 1} of {session.count}</span>}
+  const hasPicture = Boolean(token && session)
+  const saving = pending || session?.phase === 'uploading'
+  const recording = !saving && session?.phase === 'recording'
+  const status = saving ? 'Saving recording…' : recording ? 'Recording' : session ? 'Ready' : 'Waiting for the SLP'
+  return <main className="practice-screen live-tablet">
+    <header className="live-tablet-header">
+      <div className="live-tablet-brand"><img src={childBrand} alt="" />PronouncedFish</div>
+      {hasPicture && <span className="picture-progress">Picture {session.index + 1} of {session.count}</span>}
     </header>
-    <div className={token && session ? 'practice-layout' : 'live-tablet-waiting'}>
-      {token && session && <div className="picture-card"><WordArt word={session.word} /></div>}
-      <div className="interaction"><div className="interaction-inner">
+    <div className="live-tablet-stage">
+      {hasPicture && <>
+        <h1>What do you see?</h1>
+        <div className="picture-card"><WordArt word={session.word} /></div>
+      </>}
+      <div className="live-tablet-controls">
         {!token ? <form className="live-pair-form" onSubmit={join}>
           <label>Pairing code<input value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
             inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" required /></label>
           <button className="restart-button" disabled={busy}>Join</button>
-        </form> : !enabled ? <button className="restart-button" disabled={busy} onClick={enableMicrophone}>Enable microphone</button>
-          : <p role="status">{pending ? 'Saving…' : recording ? 'Recording' : session ? 'Ready' : 'Waiting for the SLP'}</p>}
+        </form> : !enabled ? <button className="restart-button live-tablet-mic" disabled={busy} onClick={enableMicrophone}>Enable microphone</button>
+          : <p className={`live-tablet-status${recording ? ' is-recording' : ''}`} role="status">
+            {recording ? <span className="live-tablet-record-dot" aria-hidden="true" /> :
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
+              </svg>}
+            {status}
+          </p>}
         {(message || (connection && connection.status !== 401)) && <p className="error" role="alert">{message || 'Connecting to the laptop…'}</p>}
-      </div></div>
+      </div>
     </div>
   </main>
 }
