@@ -9,14 +9,14 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 from time import perf_counter
 from typing import Literal, Optional
-from unicodedata import category
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from pronouncedfish_engine import PhonemeRecognizer, analyze, create_recognizer, load_audio
 from pronouncedfish_engine.recognizers import MODEL_DIRECTORIES
+from .live import TranscriptionPhones, live_router
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -58,21 +58,8 @@ class SavedAttempt(BaseModel):
     analysis: SavedComparison
 
 
-class ClinicianTranscription(BaseModel):
+class ClinicianTranscription(TranscriptionPhones):
     session_key: str = Field(min_length=1, max_length=100)
-    phones: Optional[list[str]] = Field(max_length=100)
-
-    @field_validator("phones")
-    @classmethod
-    def validate_phones(cls, phones: Optional[list[str]]) -> Optional[list[str]]:
-        if phones is not None and any(
-            not 1 <= len(phone) <= 24
-            or not phone[0].isalpha()
-            or any(category(char)[0] not in "LM" for char in phone)
-            for phone in phones
-        ):
-            raise ValueError("Use space-separated IPA phones.")
-        return phones
 
 
 @lru_cache(maxsize=1)
@@ -244,12 +231,7 @@ def sample_audio(sample_id: str):
     return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/samples/{sample_id}/analyze")
-def analyze_sample(sample_id: str):
-    item = _sample(sample_id)
-    path = SAMPLES / item["filename"]
-    if not path.is_file():
-        raise HTTPException(status_code=503, detail="Sample audio is missing")
+def recognize_recording(path, expected_phones, label):
     try:
         started = perf_counter()
         with _inference_lock:
@@ -262,15 +244,27 @@ def analyze_sample(sample_id: str):
             recognition = recognizer.recognize(audio)
             recognition_ms = (perf_counter() - recognized) * 1000
         compared = perf_counter()
-        comparison = analyze(recognition, item["expected_phones"])
+        comparison = analyze(recognition, expected_phones)
         comparison_ms = (perf_counter() - compared) * 1000
         total_ms = (perf_counter() - started) * 1000
         print(
-            f"[{sample_id}] model load {model_ms:.0f} ms | audio prep {audio_ms:.0f} ms | "
+            f"[{label}] model load {model_ms:.0f} ms | audio prep {audio_ms:.0f} ms | "
             f"recognition {recognition_ms:.0f} ms | comparison {comparison_ms:.0f} ms | "
             f"total {total_ms:.0f} ms",
             flush=True,
         )
     except (OSError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {error}") from error
-    return {"sample_id": sample_id, "recognition": recognition, "analysis": comparison}
+    return {"recognition": recognition, "analysis": comparison}
+
+
+@app.post("/api/samples/{sample_id}/analyze")
+def analyze_sample(sample_id: str):
+    item = _sample(sample_id)
+    path = SAMPLES / item["filename"]
+    if not path.is_file():
+        raise HTTPException(status_code=503, detail="Sample audio is missing")
+    return {"sample_id": sample_id, **recognize_recording(path, item["expected_phones"], sample_id)}
+
+
+app.include_router(live_router(APP_DIR / "live_sessions", _manifest, recognize_recording, analyze, _read_json, _write_json))

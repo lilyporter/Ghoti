@@ -6,7 +6,7 @@
 .workspace-header nav a,.workspace-client-nav a,.workspace-back,.caseload-record-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--workspace-action);font-weight:650;text-decoration:none}
 .workspace-header nav a,.workspace-client-nav a{padding-inline:12px;border-block:2px solid transparent}
 .workspace-header nav a[aria-current],.workspace-client-nav a[aria-current]{border-bottom-color:currentColor}
-.workspace-header nav a:not([aria-current]):hover,.workspace-client-nav a:not([aria-current]):hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.workspace-header nav a:not([aria-current]):hover,.workspace-client-nav a:not([aria-current]):hover{border-bottom-color:#19595c55}
 .workspace-shell a:focus-visible,.workspace-shell summary:focus-visible{outline:2px solid var(--workspace-action);outline-offset:2px}
 .workspace-clinician{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px}
 .workspace-clinician .dash-avatar{background:#edf1f3;color:#526b80}
@@ -38,7 +38,7 @@
 .workspace-record-details summary{min-height:44px;padding-block:13px;color:var(--workspace-action);font-weight:650;cursor:pointer}
 .workspace-record-details .dash-card{margin:0 0 14px}
 .workspace-record-details .dash-clinical-notes{margin:0;padding:0 0 18px}
-.ipa-editor .workspace-editor-context{margin-top:3px;color:#526b80;font-size:13px}
+.ipa-editor .workspace-editor-context{margin:3px 0 0;color:#526b80;font-size:13px}
 .dash-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:700px){
   .workspace-header{min-height:0;gap:0 14px;padding-inline:14px}
