@@ -1,0 +1,21 @@
+﻿.session-review-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;margin-bottom:24px}
+.session-review-heading .live-session-tools,.session-review-heading .live-name-form{margin-top:0}
+.session-review .dash-attempts-header .session-review-summary{display:grid;gap:4px}
+.session-review-summary p{margin:0;color:#526b80;font-size:13px}
+.session-review .dash-attempt-filters button[aria-pressed]{font-size:13px}
+.session-review .dash-results td:first-child{white-space:normal}
+.session-review .dash-results td:first-child small{display:block;margin:4px 0 0;color:#526b80;font-size:12px}
+.session-review .dash-results th:nth-child(-n+2){width:18%}
+.session-review .dash-results td:nth-child(3){min-width:155px}
+.session-review .dash-attempt-actions{display:grid;grid-template-columns:44px 44px 72px;gap:6px;white-space:nowrap}
+.session-review .live-trim-toggle{grid-column:3}
+.session-review .dash-attempt-actions button{min-width:44px;min-height:44px}
+.session-review .dash-play{width:44px;height:44px}
+.session-review-unrecorded{color:#526b80}
+.session-review-status{display:grid;justify-items:start;align-content:start;color:#a02d3a;font-weight:650}
+.workspace-shell .dash-results .session-review-status .dash-text-button{padding-inline:0;font-weight:500}
+.session-review-status .dash-text-button[aria-disabled=true]{opacity:.65;cursor:default}
+@media(max-width:900px){
+  .session-review .dash-results td,.session-review .dash-results th{padding-inline:14px}
+  .session-review .dash-attempt-actions{gap:5px}
+}
