@@ -34,7 +34,7 @@ function PhoneSequence({ phones, alignment, target = false }) {
   </span>
 }
 
-function AttemptDetail({ id, visible, children }) {
+function AttemptDetail({ id, visible, hidden, children }) {
   const content = useRef(null)
   const [height, setHeight] = useState(0)
   useLayoutEffect(() => {
@@ -46,20 +46,20 @@ function AttemptDetail({ id, visible, children }) {
     return () => observer.disconnect()
   }, [])
 
-  return <tr id={id} className="dash-attempt-detail" data-open={visible} aria-hidden={!visible}>
+  return <tr id={id} className="dash-attempt-detail" data-open={visible} aria-hidden={!visible} hidden={hidden}>
     <td colSpan="4"><div className="dash-attempt-collapse" style={{ height: visible ? height : 0 }} inert={!visible}>
       <div className="dash-attempt-detail-content" ref={content}>{children}</div>
     </div></td>
   </tr>
 }
 
-export function AttemptRow({ word, expected, result, pendingLabel, onPlay, playing, onEdit, actions, details, detailsId, detailsVisible, metadata, error }) {
+export function AttemptRow({ word, expected, result, pendingLabel, onPlay, playing, onEdit, actions, details, detailsId, detailsVisible, metadata, error, hidden = false }) {
   const correction = result?.clinician_transcription
   const analysis = correction?.analysis ?? result?.analysis
   const alignment = analysis?.alignment ?? []
   const differences = alignment.filter(row => row.kind !== 'match')
   return <>
-    <tr>
+    <tr hidden={hidden}>
       <td><strong>{word}</strong>{metadata && <small>{metadata}</small>}</td>
       <td><PhoneSequence target phones={analysis?.selected_expected_phones ?? analysis?.expected_phones ?? expected}
         alignment={alignment.filter(row => row.expected_phone != null)} /></td>
@@ -78,7 +78,7 @@ export function AttemptRow({ word, expected, result, pendingLabel, onPlay, playi
         {actions}
       </div></td>
     </tr>
-    {details && <AttemptDetail id={detailsId} visible={detailsVisible}>{details}</AttemptDetail>}
+    {details && <AttemptDetail id={detailsId} visible={detailsVisible && !hidden} hidden={hidden}>{details}</AttemptDetail>}
   </>
 }
 

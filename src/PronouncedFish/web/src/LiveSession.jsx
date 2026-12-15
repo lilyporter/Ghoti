@@ -5,10 +5,11 @@ import { AttemptRow, AttemptsTable, formatSessionDate, ReviewHeading } from './S
 import TranscriptionEditor from './TranscriptionEditor'
 import useSessionAudio from './useSessionAudio'
 import AudioTrimTimeline from './AudioTrimTimeline'
+import CompletedSessionReview, { hasNoTranscription } from './CompletedSessionReview'
 import LiveCapture from './LiveCapture'
 import './live-session.css'
 
-function RecordingReview({ session, patient, attempt, playback, editing, onToggleTrim }) {
+function RecordingReview({ session, patient, attempt, playback, editing, onToggleTrim, hidden, focusAfterAnalysis }) {
   const saved = attempt.trim
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
@@ -16,6 +17,7 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
   const [waveform, setWaveform] = useState(null)
   const [transcribing, setTranscribing] = useState(false)
   const trimButton = useRef(null)
+  const retryButton = useRef(null)
   const trimId = `trim-${attempt.id}`
   const target = session.prompts[attempt.index]
   const crop = draft ?? saved
@@ -58,7 +60,12 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
     try {
       await liveRequest(`/sessions/${session.id}/attempts/${attempt.id}/analyze`, { method: 'PUT', body: crop })
       setDraft(null)
-      if (document.activeElement?.closest('.dash-attempt-detail')?.id === trimId) trimButton.current?.focus({ preventScroll: true })
+      if (focusAfterAnalysis) playback.stop(sourcePrefix)
+      const focused = document.activeElement
+      if (focused === retryButton.current || focused?.closest('.dash-attempt-detail')?.id === trimId) {
+        if (focusAfterAnalysis) focusAfterAnalysis()
+        else trimButton.current?.focus({ preventScroll: true })
+      }
       onToggleTrim(false)
     } catch (reason) {
       setError(reason.message)
@@ -86,14 +93,27 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
     {error && <p className="dash-load-error" role="alert">{error}</p>}
   </>
 
-  return <AttemptRow word={target.word} expected={target.target} result={result} metadata={attempt.number > 1 ? `Attempt ${attempt.number}` : null}
-    pendingLabel={attempt.analysis_error ? 'Analysis unavailable' : 'Analyzing…'} onPlay={playRecording} playing={isPlaying}
+  const attemptLabel = attempt.number > 1 ? `Attempt ${attempt.number}` : null
+  const metadata = session.completed_at && attempt.capture_source === 'manual'
+    ? [attemptLabel, 'Clip chosen manually'].filter(Boolean).join(' · ') : attemptLabel
+  const retryAnalysis = attempt.analysis_error && <button className="dash-text-button" ref={retryButton} aria-disabled={busy}
+    onClick={busy ? undefined : analyze}>{busy ? 'Retrying…' : 'Retry analysis'}</button>
+  const noTranscription = session.completed_at && hasNoTranscription(attempt)
+  let pendingLabel = noTranscription ? <div className="session-review-status">No transcription</div> : 'Analyzing…'
+  if (attempt.analysis_error) {
+    pendingLabel = session.completed_at ? <div className="session-review-status">
+      <span>Analysis unavailable</span>{retryAnalysis}
+    </div> : 'Analysis unavailable'
+  }
+
+  return <AttemptRow word={target.word} expected={target.target} result={noTranscription ? null : result} metadata={metadata} hidden={hidden}
+    pendingLabel={pendingLabel} onPlay={playRecording} playing={isPlaying}
     onEdit={result ? () => { playback.clearError(); setTranscribing(true) } : undefined}
     details={details} detailsId={trimId} detailsVisible={editing} error={!editing && error} actions={<>
       <button className="dash-text-button live-trim-toggle" ref={trimButton} aria-expanded={editing} aria-controls={trimId}
         aria-label={editing ? `Hide trim for ${target.word}` : `Trim ${target.word} recording`}
         onClick={() => { setError(''); onToggleTrim(!editing) }}>{editing ? 'Hide trim' : 'Trim'}</button>
-      {attempt.analysis_error && <button className="dash-text-button" disabled={busy} onClick={analyze}>Retry analysis</button>}
+      {!session.completed_at && retryAnalysis}
       {transcribing && <TranscriptionEditor sample={{ target_word: target.word }} result={result} patientName={patient.name}
         sessionLabel={session.completed_at ? `${session.title} · ${formatSessionDate(session.completed_at)}` : session.title}
         play={playRecording} playing={isPlaying} playError={playback.error} onClose={() => setTranscribing(false)}
@@ -181,10 +201,32 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
     if (['capture', 'finish', 'next', 'retry', 'skip'].includes(action)) captureFocusRevision.current = session.revision
     act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
   }
+  const renderRecording = (attempt, hidden = false, focusAfterAnalysis) => <RecordingReview key={attempt.id} session={session} patient={patient} attempt={attempt}
+    playback={playback} editing={trimAttempt === attempt.id} hidden={hidden} focusAfterAnalysis={focusAfterAnalysis}
+    onToggleTrim={open => setTrimAttempt(current => open ? attempt.id : current === attempt.id ? null : current)} />
+  const sessionTools = available && <div className="live-session-tools">
+    {rename === null ? <div className="live-actions">
+      <button className="live-button" disabled={busy} onClick={() => setRename(session.title)}>Rename session</button>
+      {done && <button className="live-button live-delete" disabled={busy} onClick={() => {
+        setDeleteError('')
+        confirmation.current.showModal()
+      }}>Delete session</button>}
+    </div> : <form className="live-name-form" onSubmit={saveName}>
+      <label>Session name<input value={rename} maxLength={80} required onChange={event => setRename(event.target.value)} /></label>
+      <button className="live-button live-primary" disabled={busy || !rename.trim()}>Save name</button>
+      <button className="live-button" type="button" disabled={busy} onClick={() => setRename(null)}>Cancel</button>
+    </form>}
+  </div>
   return <div className="live-workspace" ref={workspace}>
     <a className="workspace-back" href={returnHref}><span aria-hidden="true">←</span><span className="dash-action-label">{fromAll ? 'Back to all sessions' : `Back to ${patient.name.split(' ')[0]}’s sessions`}</span></a>
-    <ReviewHeading patient={patient} label={available ? session.title : 'Live session'}
-      completedAt={available ? session.completed_at : null} reviewed={reviewRows.filter(row => row.reviewed).length} total={reviewRows.length} />
+    {available && done ? <div className="session-review-heading">
+      <div className="dash-profile">
+        <span className="dash-avatar" aria-hidden="true">{patient.initials}</span>
+        <div><h1>Session review</h1><p>{patient.name} · {session.title} · <time dateTime={session.completed_at}>{formatSessionDate(session.completed_at)}</time></p></div>
+      </div>
+      {sessionTools}
+    </div> : <ReviewHeading patient={patient} label={available ? session.title : 'Live session'}
+      reviewed={reviewRows.filter(row => row.reviewed).length} total={reviewRows.length} />}
     {(error || connection || loadError) && <p className="dash-load-error" role="alert">{error || connection?.message || loadError?.message}</p>}
     {!sessionId && <section className="dash-card live-panel">
       <h2>{active ? 'Session in progress' : 'New session'}</h2>
@@ -198,26 +240,13 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
     </section>}
     {sessionId && !session && !loadError && <p role="status">Loading session…</p>}
     {sessionId && session && !available && <p role="alert">Session unavailable for this client.</p>}
-    {available && <div className="live-session-tools">
-      {rename === null ? <div className="live-actions">
-        <button className="live-button" disabled={busy} onClick={() => setRename(session.title)}>Rename session</button>
-        {done && <button className="live-button live-delete" disabled={busy} onClick={() => {
-          setDeleteError('')
-          confirmation.current.showModal()
-        }}>Delete session</button>}
-      </div> : <form className="live-name-form" onSubmit={saveName}>
-        <label>Session name<input value={rename} maxLength={80} required onChange={event => setRename(event.target.value)} /></label>
-        <button className="live-button live-primary" disabled={busy || !rename.trim()}>Save name</button>
-        <button className="live-button" type="button" disabled={busy} onClick={() => setRename(null)}>Cancel</button>
-      </form>}
-    </div>}
+    {available && !done && sessionTools}
     {available && !done && <LiveCapture key={session.revision} session={session} controller={controller}
       draft={controller?.session?.id === session.id ? controller.capture : null} connected={connected} busy={busy}
       pair={() => act('/pairing')} command={command} playback={playback} />}
-    {available && (done || reviewRows.length > 0) && <AttemptsTable rows={reviewRows} error={playback.error}
-      renderRow={attempt => <RecordingReview key={attempt.id} session={session} patient={patient} attempt={attempt}
-        playback={playback} editing={trimAttempt === attempt.id}
-        onToggleTrim={open => setTrimAttempt(current => open ? attempt.id : current === attempt.id ? null : current)} />} />}
+    {available && done && <CompletedSessionReview session={session} rows={reviewRows} playback={playback} renderRecording={renderRecording} />}
+    {available && !done && reviewRows.length > 0 && <AttemptsTable rows={reviewRows} error={playback.error}
+      renderRow={attempt => renderRecording(attempt)} />}
     {available && done && createPortal(
       <dialog className="live-confirmation" ref={confirmation} aria-labelledby="delete-session-title"
         aria-describedby="delete-session-description" onCancel={event => { if (busy) event.preventDefault() }}>
