@@ -18,7 +18,8 @@
 }
 .session-setup p.session-setup-status[data-ready="true"]{background:#e8f4f0;color:#185c50}
 .session-setup-status[data-ready="true"]::before{content:'✓';font-weight:750}
-.session-setup p.session-setup-instruction{max-width:32ch;margin:0 0 12px;color:#526b80}
+.session-setup p.session-setup-address{margin:0;overflow-wrap:anywhere;font-weight:650;color:#18374b}
+.session-setup-instruction{max-width:32ch;margin:0 0 12px;color:#526b80}
 .session-setup-code{display:grid;gap:3px;margin-bottom:8px;color:#526b80;font-size:13px}
 .session-setup-code strong{color:#18374b;font-size:25px;line-height:1.2;letter-spacing:.1em;font-variant-numeric:tabular-nums}
 .session-setup-error{margin:0 24px 12px}

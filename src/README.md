@@ -115,6 +115,7 @@ and that covers the laptop's LAN address and `localhost` or `127.0.0.1`.
 ```powershell
 $env:PRONOUNCEDFISH_TLS_CERT = 'C:\path\to\certificate.pem'
 $env:PRONOUNCEDFISH_TLS_KEY = 'C:\path\to\private-key.pem'
+$env:VITE_PRONOUNCEDFISH_TABLET_URL = 'https://<laptop LAN address>:5173/join'
 npm --prefix PronouncedFish/web run dev
 ```
 

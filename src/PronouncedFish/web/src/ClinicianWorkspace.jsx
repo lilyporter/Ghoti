@@ -117,6 +117,10 @@ function SessionList({ record, query = '' }) {
 }
 
 function Caseload({ sessionsPage }) {
+  const [controller] = useLive(sessionsPage ? '/controller' : null)
+  const active = controller?.session
+  const resumeSearch = new URLSearchParams(window.location.search)
+  resumeSearch.set('from', 'all')
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const people = clients.filter(({ patient }) => patient.name.toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -137,7 +141,9 @@ function Caseload({ sessionsPage }) {
           <input type="search" aria-label="Search clients" placeholder="Search clients" value={query}
             onChange={event => search(event.target.value)} />
         </label>
-        {sessionsPage && <a className="live-button live-primary" href={`/slp/sessions/new${window.location.search}`}>New session</a>}
+        {sessionsPage && (active
+          ? <a className="live-button live-primary" href={`${clientPath({ id: active.client_id })}/live/${active.id}?${resumeSearch}`}>Resume session</a>
+          : <a className="live-button live-primary" href={`/slp/sessions/new${window.location.search}`}>New session</a>)}
       </div>
     </div>
     <section className="dash-card caseload-list" aria-labelledby="workspace-list-heading">

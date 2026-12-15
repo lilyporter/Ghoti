@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { liveRequest, useLive } from './live-api'
 import './session-setup.css'
 
+const pairingAddress = import.meta.env.VITE_PRONOUNCEDFISH_TABLET_URL
+
 export default function SessionSetup({ record, records, sessionHref }) {
   const [controller, connection] = useLive('/controller')
   const [clientId, setClientId] = useState(record?.patient.id ?? '')
@@ -32,7 +34,7 @@ export default function SessionSetup({ record, records, sessionHref }) {
     setError('')
     setBusy('start')
     try {
-      const session = await liveRequest('/sessions', { method: 'POST', body: { client_id: clientId, title: title.trim() } })
+      const session = await liveRequest('/sessions', { method: 'POST', body: { client_id: clientId, title: title.trim(), require_ready: true } })
       window.location.assign(sessionHref(session.client_id, session.id))
     } catch (reason) {
       setError(reason.message)
@@ -84,9 +86,10 @@ export default function SessionSetup({ record, records, sessionHref }) {
           </div>}
           {controller && !ready && !connection && <>
             <p className="session-setup-instruction">
-              {paired ? 'On the iPad, select Enable microphone.' : code ? 'Enter this code on the iPad.'
-                : 'Generate a code, then enter it on the iPad pairing page.'}
+              {paired ? 'On the iPad, select Enable microphone.' : code ? 'Open the pairing page on the iPad and enter this code.'
+                : 'Open the PronouncedFish pairing page on the iPad, then get a code.'}
             </p>
+            {!paired && pairingAddress && <p className="session-setup-address">{pairingAddress}</p>}
             <button type="button" className="live-button" onClick={pair} disabled={Boolean(busy)}>
               {busy === 'pair' ? 'Getting a code…' : paired ? 'Pair another iPad' : code ? 'Get a new code' : 'Get pairing code'}
             </button>
