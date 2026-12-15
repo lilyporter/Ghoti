@@ -5,7 +5,7 @@ import { AttemptRow, AttemptsTable, formatSessionDate, ReviewHeading } from './S
 import TranscriptionEditor from './TranscriptionEditor'
 import useSessionAudio from './useSessionAudio'
 import AudioTrimTimeline from './AudioTrimTimeline'
-import WordArt from './WordArt'
+import LiveCapture from './LiveCapture'
 import './live-session.css'
 
 function RecordingReview({ session, patient, attempt, playback, editing, onToggleTrim }) {
@@ -114,7 +114,6 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
   const [deleteError, setDeleteError] = useState('')
   const { patient } = record
   const available = session?.client_id === patient.id
-  const attemptCount = session?.attempts.filter(item => item.index === session.index).length ?? 0
   const done = Boolean(session?.completed_at)
   const counts = new Map()
   const reviewRows = available ? session.attempts.map(attempt => {
@@ -164,9 +163,8 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
 
   const active = controller?.session
   const activeName = records.find(item => item.patient.id === active?.client_id)?.patient.name
-  const pairCode = controller?.code
   const connected = Boolean(controller?.ready && !connection)
-  const command = action => act(`/sessions/${sessionId}/command`, { action, revision: session.revision })
+  const command = (action, details) => act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
   return <div className="live-workspace">
     <a className="workspace-back" href={returnHref}><span aria-hidden="true">←</span><span className="dash-action-label">{fromAll ? 'Back to all sessions' : `Back to ${patient.name.split(' ')[0]}’s sessions`}</span></a>
     <ReviewHeading patient={patient} label={available ? session.title : 'Live session'}
@@ -197,35 +195,9 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
         <button className="live-button" type="button" disabled={busy} onClick={() => setRename(null)}>Cancel</button>
       </form>}
     </div>}
-    {available && !done && <section className="dash-card live-panel">
-      <div className="live-attempt-heading">
-        <h2>Picture {session.index + 1} of {session.prompts.length}</h2>
-        <p role="status">{connected ? 'iPad ready' : controller?.paired ? 'Waiting for microphone' : 'Waiting for iPad'}</p>
-      </div>
-      {!connected && session.phase === 'ready' && <div className="live-actions">
-        <button className="live-button" disabled={busy || !controller} onClick={() => act('/pairing')}>
-          {pairCode ? 'New code' : controller?.paired ? 'Pair iPad again' : 'Pair iPad'}
-        </button>
-        {pairCode && <strong aria-label="iPad pairing code">{pairCode}</strong>}
-      </div>}
-      <div className="live-prompt">
-        <WordArt word={session.prompts[session.index].word} />
-        <div><h3>{session.prompts[session.index].word}</h3><p role="status">
-          {session.phase === 'starting' ? 'Starting recording…' : session.phase === 'recording' ? 'Recording' : session.phase === 'uploading' ? 'Saving recording…' : `${attemptCount} recorded`}
-        </p></div>
-      </div>
-      <div className="live-actions">
-        {session.phase === 'ready' ? <>
-          <button className="live-button live-primary" disabled={busy || !connected} onClick={() => command('record')}>{attemptCount ? 'Record again' : 'Record'}</button>
-          <button className="live-button" disabled={busy || !attemptCount} onClick={() => command('next')}>{session.index + 1 === session.prompts.length ? 'Finish and review' : 'Next picture'}</button>
-          {attemptCount === 0 && <button className="live-button" disabled={busy} onClick={() => command('skip')}>Skip picture</button>}
-          <button className="live-button" disabled={busy} onClick={() => command('finish')}>End session</button>
-        </> : <>
-          {session.phase === 'recording' && <button className="live-button live-primary" disabled={busy} onClick={() => command('stop')}>Stop</button>}
-          <button className="live-button" disabled={busy} onClick={() => command('discard')}>Discard recording</button>
-        </>}
-      </div>
-    </section>}
+    {available && !done && <LiveCapture key={session.revision} session={session} controller={controller}
+      draft={controller?.session?.id === session.id ? controller.capture : null} connected={connected} busy={busy}
+      pair={() => act('/pairing')} command={command} playback={playback} />}
     {available && (done || reviewRows.length > 0) && <AttemptsTable rows={reviewRows} error={playback.error}
       renderRow={attempt => <RecordingReview key={attempt.id} session={session} patient={patient} attempt={attempt}
         playback={playback} editing={trimAttempt === attempt.id}

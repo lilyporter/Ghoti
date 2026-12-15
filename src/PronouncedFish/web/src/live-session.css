@@ -25,6 +25,13 @@
 .live-button:disabled,.restart-button:disabled{opacity:.55;cursor:default}
 .live-prompt{display:flex;align-items:center;gap:18px;margin:14px 0}
 .live-prompt svg{width:92px;height:92px}
+.live-capture-clips{margin:0;padding:10px 14px 12px;border:1px solid #dce5ee;border-radius:8px}
+.live-capture-clips legend{padding:0 5px;color:#18374b;font-weight:650}
+.live-capture-option{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.live-capture-option+.live-capture-option{margin-top:6px}
+.live-capture-option label{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+.live-capture-option input{margin:0;accent-color:#19595c}
+.live-capture-option input:focus-visible{outline:2px solid #19595c;outline-offset:3px}
 html:has(.live-workspace){scrollbar-gutter:stable}
 .dash-results .dash-attempt-detail td{padding:0;border:0;white-space:normal;overflow-anchor:none}
 .dash-attempt-collapse{overflow:hidden;transition:height 180ms ease}
