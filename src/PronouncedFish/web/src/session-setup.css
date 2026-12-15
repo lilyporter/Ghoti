@@ -1,0 +1,32 @@
+.workspace-list-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.session-setup,.session-setup-resume{max-width:850px;margin-top:18px}
+.session-setup-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.session-setup-fields section,.session-setup-resume{padding:24px}
+.session-setup-fields section+section{border-inline-start:1px solid #e1e8ee}
+.session-setup h2,.session-setup-resume h2{margin:0 0 14px;font-size:18px}
+.session-setup-field{display:grid;gap:6px;margin:0 0 14px;color:#3b5267;font-weight:650}
+.session-setup-field:last-child{margin-bottom:0}
+.session-setup-field input,.session-setup-field select{
+  width:100%;min-height:44px;padding:6px 10px;border:1px solid #ccdbe3;border-radius:7px;
+  background:#fff;color:#18374b;font:inherit;font-weight:400;
+}
+.session-setup :is(input,select,button):focus-visible{outline:2px solid var(--workspace-action);outline-offset:2px}
+.session-setup-client{display:flex;align-items:center;gap:8px;min-height:44px;color:#18374b}
+.session-setup p.session-setup-status{
+  display:inline-flex;align-items:center;gap:7px;margin:0 0 10px;padding:5px 10px;
+  border-radius:6px;background:#eef3f6;color:#526b80;font-size:13px;font-weight:650;
+}
+.session-setup p.session-setup-status[data-ready="true"]{background:#e8f4f0;color:#185c50}
+.session-setup-status[data-ready="true"]::before{content:'✓';font-weight:750}
+.session-setup p.session-setup-instruction{max-width:32ch;margin:0 0 12px;color:#526b80}
+.session-setup-code{display:grid;gap:3px;margin-bottom:8px;color:#526b80;font-size:13px}
+.session-setup-code strong{color:#18374b;font-size:25px;line-height:1.2;letter-spacing:.1em;font-variant-numeric:tabular-nums}
+.session-setup-error{margin:0 24px 12px}
+.session-setup-footer{display:flex;justify-content:flex-end;padding:14px 24px;border-top:1px solid #e1e8ee;background:#f8fafb;border-radius:0 0 16px 16px}
+.session-setup-resume{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
+.session-setup-resume h2{margin-bottom:2px}
+.session-setup-resume p{margin:0;color:#526b80}
+@media (max-width:650px){
+  .session-setup-fields{grid-template-columns:minmax(0,1fr)}
+  .session-setup-fields section+section{border-inline-start:0;border-top:1px solid #e1e8ee}
+}

@@ -118,10 +118,12 @@ $env:PRONOUNCEDFISH_TLS_KEY = 'C:\path\to\private-key.pem'
 npm --prefix PronouncedFish/web run dev
 ```
 
-On the laptop, open `/slp` on loopback, choose a client, and select **New
-session**. Name the session, generate a pairing code, then open `/join` on the
-iPad, enter the code, and enable its microphone. The iPad listens during each
-picture and proposes short clips. On the laptop, use **Next picture** to
+On the laptop, open `/slp` on loopback and select **New session** from a
+client record or **All sessions**. Confirm the client and name the session.
+For an unpaired iPad, select **Get pairing code**, then open `/join` on the
+iPad, enter the code, and enable its microphone. When setup shows
+**Microphone ready**, select **Start session** to show the first picture.
+The iPad listens during each picture and proposes short clips. On the laptop, use **Next picture** to
 accept one suggested clip, or play and choose a clip when there are several.
 For a missed response, use **Use last few seconds** or **Skip picture**.
 The app detects short sound segments and the clinician chooses which clip

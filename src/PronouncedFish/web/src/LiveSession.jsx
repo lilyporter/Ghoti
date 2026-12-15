@@ -120,13 +120,12 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
     </>} />
 }
 
-export default function LiveSession({ record, sessionId, recordHref, returnHref, records, fromAll }) {
+export default function LiveSession({ record, sessionId, returnHref, fromAll }) {
   const playback = useSessionAudio()
   const [controller, connection] = useLive('/controller')
-  const [session, loadError] = useLive(sessionId ? `/sessions/${sessionId}` : null)
+  const [session, loadError] = useLive(`/sessions/${sessionId}`)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [title, setTitle] = useState('Sunny Reef')
   const [rename, setRename] = useState(null)
   const [trimAttempt, setTrimAttempt] = useState(null)
   const confirmation = useRef(null)
@@ -145,8 +144,7 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
     setBusy(true)
     setError('')
     try {
-      const next = await liveRequest(path, { method: 'POST', body })
-      if (path === '/sessions') window.location.assign(`${recordHref}/live/${next.id}${window.location.search}`)
+      await liveRequest(path, { method: 'POST', body })
     } catch (reason) {
       setError(reason.message)
     } finally {
@@ -180,8 +178,6 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
     }
   }
 
-  const active = controller?.session
-  const activeName = records.find(item => item.patient.id === active?.client_id)?.patient.name
   const connected = Boolean(controller?.ready && !connection)
   const command = (action, details) => act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
   const renderRecording = (attempt, hidden = false, focusAfterAnalysis) => <RecordingReview key={attempt.id} session={session} patient={patient} attempt={attempt}
@@ -211,18 +207,8 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
     </div> : <ReviewHeading patient={patient} label={available ? session.title : 'Live session'}
       reviewed={reviewRows.filter(row => row.reviewed).length} total={reviewRows.length} />}
     {(error || connection || loadError) && <p className="dash-load-error" role="alert">{error || connection?.message || loadError?.message}</p>}
-    {!sessionId && <section className="dash-card live-panel">
-      <h2>{active ? 'Session in progress' : 'New session'}</h2>
-      {active ? <>
-        <p>{activeName ?? 'Active client'} · {active.title ?? 'Sunny Reef'}</p>
-        <div className="live-actions"><a className="live-button" href={`/slp/clients/${active.client_id}/live/${active.id}`}>Open active session</a></div>
-      </> : <form className="live-name-form" onSubmit={event => { event.preventDefault(); act('/sessions', { client_id: patient.id, title: title.trim() }) }}>
-        <label>Session name<input value={title} maxLength={80} required onChange={event => setTitle(event.target.value)} /></label>
-        <button className="live-button live-primary" disabled={busy || !controller || !title.trim()}>Start session</button>
-      </form>}
-    </section>}
-    {sessionId && !session && !loadError && <p role="status">Loading session…</p>}
-    {sessionId && session && !available && <p role="alert">Session unavailable for this client.</p>}
+    {!session && !loadError && <p role="status">Loading session…</p>}
+    {session && !available && <p role="alert">Session unavailable for this client.</p>}
     {available && !done && sessionTools}
     {available && !done && <LiveCapture key={session.revision} session={session} controller={controller}
       draft={controller?.session?.id === session.id ? controller.capture : null} connected={connected} busy={busy}
