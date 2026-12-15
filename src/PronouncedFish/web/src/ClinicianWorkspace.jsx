@@ -3,6 +3,7 @@ import SessionDashboard, { ProgressHistory } from './SessionDashboard'
 import { formatSessionDate } from './SessionAttempts'
 import PracticePlan from './PracticePlan'
 import LiveSession from './LiveSession'
+import SessionSetup from './SessionSetup'
 import { useLive } from './live-api'
 import brandIcon from './assets/workspace-brand.svg'
 import searchIcon from './assets/caseload-search.svg'
@@ -116,6 +117,10 @@ function SessionList({ record, query = '' }) {
 }
 
 function Caseload({ sessionsPage }) {
+  const [controller] = useLive(sessionsPage ? '/controller' : null)
+  const active = controller?.session
+  const resumeSearch = new URLSearchParams(window.location.search)
+  resumeSearch.set('from', 'all')
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const people = clients.filter(({ patient }) => patient.name.toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -130,11 +135,16 @@ function Caseload({ sessionsPage }) {
   return <>
     <div className="workspace-list-heading">
       <h1 id="workspace-list-heading" className="workspace-title">{sessionsPage ? 'All sessions' : 'Caseload'}</h1>
-      <label className="caseload-search">
-        <img src={searchIcon} alt="" />
-        <input type="search" aria-label="Search clients" placeholder="Search clients" value={query}
-          onChange={event => search(event.target.value)} />
-      </label>
+      <div className="workspace-list-actions">
+        <label className="caseload-search">
+          <img src={searchIcon} alt="" />
+          <input type="search" aria-label="Search clients" placeholder="Search clients" value={query}
+            onChange={event => search(event.target.value)} />
+        </label>
+        {sessionsPage && (active
+          ? <a className="live-button live-primary" href={`${clientPath({ id: active.client_id })}/live/${active.id}?${resumeSearch}`}>Resume session</a>
+          : <a className="live-button live-primary" href={`/slp/sessions/new${window.location.search}`}>New session</a>)}
+      </div>
     </div>
     <section className="dash-card caseload-list" aria-labelledby="workspace-list-heading">
       {sessionsPage ? <SessionList query={query} /> : people.length ? <div className="dash-table-wrap"><table>
@@ -158,6 +168,7 @@ function Caseload({ sessionsPage }) {
 export default function ClinicianWorkspace({ samples, sampleError }) {
   const path = window.location.pathname.replace(/\/$/, '')
   const sessionsPage = path === '/slp/sessions'
+  const globalSetup = path === '/slp/sessions/new'
   const liveMatch = path.match(/^\/slp\/clients\/([^/]+)\/live(?:\/([a-f0-9-]{36}))?$/)
   const match = path.match(/^\/slp\/clients\/([^/]+)(?:\/practice|\/sessions\/([^/]+))?$/)
   const record = clients.find(({ patient }) => patient.id === (liveMatch ?? match)?.[1])
@@ -169,11 +180,22 @@ export default function ClinicianWorkspace({ samples, sampleError }) {
   const query = params.get('q')
   const search = query ? `?${new URLSearchParams({ q: query })}` : ''
 
+  const clientSetup = Boolean(record && liveMatch && !liveMatch[2])
+  const returnHref = `${fromAll || globalSetup ? '/slp/sessions' : record ? clientPath(record.patient) : '/slp'}${search}`
+  const sessionParams = new URLSearchParams(search)
+  if (fromAll || globalSetup) sessionParams.set('from', 'all')
+  const sessionSearch = sessionParams.size ? `?${sessionParams}` : ''
+  const sessionHref = (clientId, liveId) => `/slp/clients/${clientId}/live/${liveId}${sessionSearch}`
+
   return <div className="dashboard workspace-shell">
-    <WorkspaceHeader sessionsPage={sessionsPage || Boolean((sessionId || liveMatch) && fromAll)} />
+    <WorkspaceHeader sessionsPage={sessionsPage || globalSetup || Boolean((sessionId || liveMatch) && fromAll)} />
     <main className="dash-content">
-        {record && liveMatch ? <LiveSession record={record} records={clients} sessionId={liveMatch[2]}
-          recordHref={clientPath(record.patient)} returnHref={`${fromAll ? '/slp/sessions' : clientPath(record.patient)}${search}`} fromAll={fromAll} />
+        {globalSetup || clientSetup ? <div className="live-workspace">
+          <BackLink href={returnHref}>{fromAll || globalSetup ? 'Back to all sessions' : `Back to ${record.patient.name.split(' ')[0]}’s sessions`}</BackLink>
+          <SessionSetup key={record?.patient.id ?? 'all'} record={record} records={clients} sessionHref={sessionHref} />
+        </div>
+        : record && liveMatch ? <LiveSession record={record} sessionId={liveMatch[2]}
+          returnHref={returnHref} fromAll={fromAll} />
         : record && sessionId ? <>
           <BackLink href={`${fromAll ? '/slp/sessions' : clientPath(record.patient)}${search}`}>
             {fromAll ? 'Back to all sessions' : `Back to ${record.patient.name.split(' ')[0]}’s sessions`}

@@ -40,6 +40,7 @@ class SessionName(BaseModel):
 class SessionStart(SessionName):
     client_id: str = Field(pattern=r"^[a-z0-9-]{1,60}$")
     title: str = Field(default="Sunny Reef", min_length=1, max_length=80)
+    require_ready: bool = False
 
 
 class Command(BaseModel):
@@ -296,6 +297,8 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             state = load()
             if state["active"]:
                 raise HTTPException(409, "Finish the current session first.")
+            if body.require_ready and time() - mic_ready_at >= 4:
+                raise HTTPException(409, "Reconnect the iPad microphone before starting.")
             prompts = [{"word": item["target_word"], "target": item["expected_phones"]} for item in manifest().values()]
             if not prompts:
                 raise HTTPException(422, "No pictures are available.")
