@@ -1,5 +1,6 @@
 """Pair one tablet and persist prompt-level recordings on the clinician laptop."""
 
+from asyncio import sleep
 from datetime import datetime, timezone
 from io import BytesIO
 from ipaddress import ip_address
@@ -7,7 +8,7 @@ from pathlib import Path
 from secrets import compare_digest, randbelow, token_urlsafe
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
-from time import time
+from time import monotonic, time
 from typing import Literal
 from unicodedata import category
 from uuid import UUID, uuid4
@@ -42,8 +43,21 @@ class SessionStart(SessionName):
 
 
 class Command(BaseModel):
-    action: Literal["record", "stop", "next", "skip", "finish", "discard"]
+    action: Literal["next", "skip", "finish", "discard", "capture", "recent", "retry", "cancel"]
     revision: int = Field(ge=0)
+    candidate: int | None = Field(default=None, ge=1)
+    suggested: bool = False
+
+
+class CaptureReport(BaseModel):
+    revision: int = Field(ge=0)
+    sequence: int = Field(ge=0)
+    candidates: list[int] = Field(max_length=4)
+    recent: bool
+    recovered: int | None = Field(default=None, ge=1)
+    recovery_job: UUID | None = None
+    speaking: bool
+    settling: bool
 
 
 class Trim(BaseModel):
@@ -101,6 +115,10 @@ def waveform_peaks(data, count):
 
 def trimmed_wav(path, trim, *, playback=False):
     data, rate = read_wav(path.read_bytes())
+    return selected_wav(data, rate, trim, playback=playback)
+
+
+def selected_wav(data, rate, trim, *, playback=False):
     begin, end = round(trim.start * rate), round(trim.end * rate)
     if not 0 <= begin < end <= len(data) // 2:
         raise HTTPException(422, "Choose a start and end within the recording.")
@@ -125,6 +143,28 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
     lock = Lock()
     state_path = directory / "state.json"
     mic_ready_at = 0.0
+    # Only the current picture has a draft. Preview audio stays in memory.
+    capture = {}
+
+    def picture_capture(session):
+        key = (session["id"], session["revision"])
+        if capture.get("key") != key:
+            capture.clear()
+            capture.update(key=key, candidates=[], recent=False, recovered=None, speaking=False, settling=False,
+                           job=None, preview=None, error=None, sequence=-1, monitor_after=0)
+        job = capture["job"]
+        if job and monotonic() - job["started"] > 8:
+            capture["job"] = None
+            capture["error"] = "The clip could not be retrieved. Try again."
+        return capture
+
+    def advance(state, session, *, finish=False):
+        if finish or session["index"] + 1 == len(session["prompts"]):
+            session.update(phase="completed", completed_at=datetime.now(timezone.utc).isoformat())
+            state["active"] = None
+        else:
+            session["index"] += 1
+        session["revision"] += 1
 
     def load():
         return read_json(state_path, {"pairing": None, "active": None, "sessions": {}})
@@ -161,7 +201,15 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             pairing = state["pairing"] or {}
             active = state["sessions"].get(state["active"])
             code = pairing.get("code") if pairing.get("expires", 0) > time() else None
-            return {"paired": bool(pairing.get("token")), "ready": time() - mic_ready_at < 4, "code": code, "session": active}
+            draft = picture_capture(active) if active else None
+            status = {name: draft[name] for name in ("candidates", "recent", "recovered", "speaking", "settling", "error")} | {
+                "saving": bool(draft["job"] and draft["job"]["action"] == "save"),
+                "recovering": bool(draft["job"] and draft["job"]["action"] == "recent"),
+                "revision": active["revision"],
+                "previewing": draft["monitor_after"] > monotonic() or bool(draft["job"] and draft["job"]["action"] == "preview"),
+            } if draft else None
+            return {"paired": bool(pairing.get("token")), "ready": time() - mic_ready_at < 4,
+                    "code": code, "session": active, "capture": status}
 
     @laptop.post("/pairing")
     def create_pairing():
@@ -174,6 +222,7 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             state["pairing"] = {"code": f"{randbelow(1000000):06}", "expires": time() + 300, "tries": 0}
             save(state)
             mic_ready_at = 0
+            capture.clear()
             return {"code": state["pairing"]["code"]}
 
     @router.post("/join")
@@ -201,12 +250,35 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             authorize(state, x_tablet_token)
             mic_ready_at = time() if ready else 0
             session = state["sessions"].get(state["active"])
+            if not ready:
+                capture.clear()
             if not session:
                 return None
+            draft = picture_capture(session)
+            job = draft["job"] if ready else None
             prompt = session["prompts"][session["index"]]
-            return {key: session[key] for key in ("id", "index", "phase", "attempt_id")} | {
-                "word": prompt["word"], "count": len(session["prompts"]),
+            return {key: session[key] for key in ("id", "index", "phase", "revision")} | {
+                "word": prompt["word"], "count": len(session["prompts"]), "job": job,
+                "previewing": draft["monitor_after"] > monotonic() or bool(job and job["action"] == "preview"),
             }
+
+    @router.put("/tablet/capture/{sid}")
+    def report_capture(sid: UUID, body: CaptureReport, x_tablet_token: str = Header(default="")):
+        with lock:
+            state = load()
+            authorize(state, x_tablet_token)
+            session = get_session(state, sid)
+            if state["active"] != str(sid) or session["revision"] != body.revision or session["phase"] != "ready":
+                raise HTTPException(409, "This picture is no longer active.")
+            draft = picture_capture(session)
+            if body.sequence > draft["sequence"]:
+                recovered = body.recovered if body.recovered in body.candidates else None
+                draft.update(candidates=body.candidates, recent=body.recent, recovered=recovered,
+                             speaking=body.speaking, settling=body.settling, sequence=body.sequence)
+                job = draft["job"]
+                if recovered and job and job["action"] == "recent" and job["id"] == str(body.recovery_job):
+                    draft.update(job=None, error=None)
+            return {"received": True}
 
     @laptop.get("/sessions")
     def sessions(client_id: str | None = None):
@@ -280,42 +352,92 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             session = get_session(state, sid)
             if state["active"] != str(sid) or session["revision"] != body.revision:
                 raise HTTPException(409, "The session changed. Try again.")
-            action, phase = body.action, session["phase"]
-            if action == "record" and phase == "ready" and time() - mic_ready_at < 4:
-                session.update(phase="starting", attempt_id=str(uuid4()))
-            elif action == "stop" and phase == "recording":
-                session["phase"] = "uploading"
-            elif action == "discard" and phase in {"starting", "recording", "uploading"}:
-                session.update(phase="ready", attempt_id=None)
-            elif action in {"next", "skip", "finish"} and phase == "ready":
-                if action == "next" and not any(attempt["index"] == session["index"] for attempt in session["attempts"]):
-                    raise HTTPException(409, "Record this picture or choose Skip.")
-                if action == "finish" or session["index"] + 1 == len(session["prompts"]):
-                    session.update(phase="completed", completed_at=datetime.now(timezone.utc).isoformat())
-                    state["active"] = None
-                else:
-                    session["index"] += 1
+            draft = picture_capture(session)
+            action = body.action
+            if action == "discard" and session["phase"] in {"starting", "recording", "uploading"}:
+                session.update(phase="ready", attempt_id=None, revision=session["revision"] + 1)
+            elif session["phase"] != "ready":
+                raise HTTPException(409, "That action is unavailable right now.")
+            elif action == "cancel":
+                draft.update(job=None, preview=None, error=None)
+                return session
+            elif draft["job"] and draft["job"]["action"] in {"save", "recent"}:
+                raise HTTPException(409, "Wait for the clip or cancel.")
+            elif action in {"capture", "recent"}:
+                if time() - mic_ready_at >= 4:
+                    raise HTTPException(409, "Reconnect the iPad to retrieve a clip.")
+                if action == "recent" and not draft["recent"]:
+                    raise HTTPException(409, "No recent audio is available.")
+                if action == "capture" and body.candidate not in draft["candidates"]:
+                    raise HTTPException(409, "That clip is unavailable. Choose another clip.")
+                if body.suggested and (len(draft["candidates"]) != 1 or draft["recovered"]
+                                       or draft["speaking"] or draft["settling"]):
+                    raise HTTPException(409, "The suggestion changed. Check the clips and try again.")
+                draft.update(job={"id": str(uuid4()), "candidate": body.candidate,
+                                  "action": "recent" if action == "recent" else "save", "started": monotonic(),
+                                  "source": "suggested" if body.suggested else "manual"}, preview=None, error=None)
+                return session
+            elif action == "retry":
+                session["revision"] += 1
+            elif action in {"next", "skip", "finish"}:
+                has_attempt = any(attempt["index"] == session["index"] for attempt in session["attempts"])
+                if action == "next" and not has_attempt:
+                    raise HTTPException(409, "Choose a clip or skip the picture.")
+                if action == "skip" and not has_attempt:
+                    session.setdefault("skipped_indices", []).append(session["index"])
+                advance(state, session, finish=action == "finish")
             else:
                 raise HTTPException(409, "That action is unavailable right now.")
-            session["revision"] += 1
             save(state)
+            capture.clear()
             return session
 
-    @router.post("/tablet/{sid}/{aid}/start")
-    def recording_started(sid: UUID, aid: UUID, x_tablet_token: str = Header(default="")):
+    @laptop.get("/sessions/{sid}/capture/{candidate}/audio")
+    async def preview_capture(sid: UUID, candidate: int, revision: int, request: Request):
+        with lock:
+            state = load()
+            session = get_session(state, sid)
+            if state["active"] != str(sid) or session["revision"] != revision or time() - mic_ready_at >= 4:
+                raise HTTPException(409, "This picture is no longer available.")
+            draft = picture_capture(session)
+            if candidate not in draft["candidates"] or draft["job"] and draft["job"]["action"] in {"save", "recent"}:
+                raise HTTPException(409, "This clip is no longer available.")
+            job = {"id": str(uuid4()), "candidate": candidate, "action": "preview", "started": monotonic()}
+            draft.update(job=job, preview=None, error=None)
+        try:
+            while monotonic() - job["started"] < 6 and not await request.is_disconnected():
+                with lock:
+                    if capture.get("key") != (str(sid), revision):
+                        break
+                    preview = capture["preview"]
+                    if preview and preview["id"] == job["id"]:
+                        capture["preview"] = None
+                        capture["monitor_after"] = monotonic() + (len(preview["audio"]) - 44) / 32000 + 0.8
+                        return Response(preview["audio"], media_type="audio/wav", headers={"Cache-Control": "no-store"})
+                    if capture["job"] != job:
+                        break
+                await sleep(0.05)
+        finally:
+            with lock:
+                if capture.get("job") == job:
+                    capture["job"] = None
+                if (capture.get("preview") or {}).get("id") == job["id"]:
+                    capture["preview"] = None
+        raise HTTPException(409, "This clip is no longer available.")
+
+    @router.delete("/tablet/capture/{sid}/{job_id}")
+    def unavailable_capture(sid: UUID, job_id: UUID, x_tablet_token: str = Header(default="")):
         with lock:
             state = load()
             authorize(state, x_tablet_token)
-            session = get_session(state, sid)
-            if state["active"] != str(sid) or session["attempt_id"] != str(aid) or session["phase"] not in {"starting", "recording"}:
-                raise HTTPException(409, "This recording is no longer active.")
-            if session["phase"] == "starting":
-                session.update(phase="recording", revision=session["revision"] + 1)
-                save(state)
-            return {"recording": True}
+            job = capture.get("job")
+            if state["active"] == str(sid) and job and job["id"] == str(job_id):
+                capture.update(job=None, error="This clip is unavailable. Choose another clip or try again.")
+            return {"received": True}
 
-    @router.put("/tablet/{sid}/{aid}")
-    async def upload(sid: UUID, aid: UUID, request: Request, background: BackgroundTasks, x_tablet_token: str = Header(default="")):
+    @router.put("/tablet/capture/{sid}/{job_id}")
+    async def upload_capture(sid: UUID, job_id: UUID, start: float, end: float, request: Request,
+                             background: BackgroundTasks, x_tablet_token: str = Header(default="")):
         with lock:
             authorize(load(), x_tablet_token)
         content = bytearray()
@@ -324,31 +446,51 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
                 raise HTTPException(413, "The recording is too long.")
             content.extend(chunk)
         data, rate = read_wav(content)
-        peaks = waveform_peaks(data, 100)
         duration = len(data) / 2 / rate
+        if not 0 <= start < end <= duration or round(start * rate) >= round(end * rate):
+            raise HTTPException(422, "Choose a start and end within the recording.")
+        trim = Trim(start=start, end=end)
         with lock:
             state = load()
             authorize(state, x_tablet_token)
             session = get_session(state, sid)
-            if any(attempt["id"] == str(aid) for attempt in session["attempts"]):
+            if any(attempt["id"] == str(job_id) for attempt in session["attempts"]):
                 return {"saved": True}
-            if state["active"] != str(sid) or session["attempt_id"] != str(aid) or session["phase"] not in {"recording", "uploading"}:
-                raise HTTPException(409, "This recording is no longer active.")
-            path = audio_path(sid, aid)
+            if state["active"] != str(sid) or time() - mic_ready_at >= 4:
+                raise HTTPException(409, "This picture is no longer active.")
+            draft = picture_capture(session)
+            job = draft["job"]
+            if not job or job["id"] != str(job_id):
+                raise HTTPException(409, "This clip is no longer requested.")
+            if job["action"] == "preview":
+                draft.update(preview={"id": job["id"], "candidate": job["candidate"], "audio": selected_wav(data, rate, trim, playback=True)}, job=None)
+                return {"received": True}
+            if job["action"] != "save":
+                raise HTTPException(409, "This clip is not ready to save.")
+            if job["source"] == "suggested" and (draft["candidates"] != [job["candidate"]]
+                                                   or draft["speaking"] or draft["settling"]):
+                draft.update(job=None, error="The suggested clip changed. Review the clips and try again.")
+                raise HTTPException(409, draft["error"])
+            path = audio_path(sid, job_id)
             with NamedTemporaryFile(dir=directory, delete=False) as temporary:
                 temporary.write(content)
             temp_path = Path(temporary.name)
             try:
                 temp_path.replace(path)
                 session["attempts"].append({
-                    "id": str(aid), "index": session["index"], "duration": duration, "peaks": peaks,
-                    "trim": {"start": 0, "end": duration}, "result": None,
+                    "id": str(job_id), "index": session["index"], "duration": duration,
+                    "peaks": waveform_peaks(data, 100), "trim": trim.model_dump(), "result": None,
+                    "capture_source": job["source"],
                 })
-                session.update(phase="ready", attempt_id=None, revision=session["revision"] + 1)
+                advance(state, session)
                 save(state)
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
             finally:
                 temp_path.unlink(missing_ok=True)
-            background.add_task(analyze_original, sid, aid, duration)
+            capture.clear()
+            background.add_task(analyze_original, sid, job_id, trim)
             return {"saved": True}
 
     @laptop.get("/sessions/{sid}/attempts/{aid}/audio")
@@ -411,9 +553,9 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             save(state)
             return attempt["clinician_transcription"]
 
-    def analyze_original(sid, aid, duration):
+    def analyze_original(sid, aid, selection):
         try:
-            run_analysis(sid, aid, Trim(start=0, end=duration))
+            run_analysis(sid, aid, selection)
         except HTTPException:
             with lock:
                 state = load()

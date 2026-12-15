@@ -39,77 +39,136 @@ export default function TabletSession() {
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [pending, setPending] = useState(null)
+  const [visible, setVisible] = useState(() => !document.hidden)
+  const [report, setReport] = useState(null)
   const microphone = useRef(null)
-  const active = useRef(null)
-  const [session, connection] = useLive(token ? `/tablet?ready=${enabled}` : null, token)
+  const capture = useRef(null)
+  const counters = useRef({ candidate: 0, sequence: 0 })
+  const [session, connection] = useLive(token ? '/tablet?ready=' + (enabled && visible) : null, token, 500, 3000)
+  const pictureKey = enabled && visible && session?.phase === 'ready' ? session.id + ':' + session.revision : null
+  const canListen = Boolean(pictureKey && !connection)
+  const jobId = canListen ? session.job?.id : null
+  const previewing = canListen && session.previewing
+
+  useEffect(() => {
+    const updateVisibility = () => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', updateVisibility)
+    return () => document.removeEventListener('visibilitychange', updateVisibility)
+  }, [])
 
   useEffect(() => {
     if (connection?.status === 401) {
       localStorage.removeItem(tokenKey)
       setToken(null)
       setEnabled(false)
-      setPending(null)
       setMessage('Pair this iPad again.')
     }
   }, [connection])
 
   useEffect(() => {
     if (enabled) return () => {
-      microphone.current?.stream.getTracks().forEach(track => track.stop())
-      microphone.current?.context.close()
+      const mic = microphone.current
+      if (!mic) return
+      mic.context.onstatechange = null
+      mic.track.onended = null
+      mic.node.port.onmessage = null
+      mic.stream.getTracks().forEach(track => track.stop())
+      mic.context.close()
       microphone.current = null
-      active.current = null
     }
   }, [enabled])
 
   useEffect(() => {
     const mic = microphone.current
-    if (!mic || !enabled) return
-    if (session?.phase === 'starting' && session.attempt_id !== active.current?.aid && !pending) {
-      const capture = { sid: session.id, aid: session.attempt_id }
-      active.current = capture
-      mic.track.enabled = true
-      mic.node.port.postMessage('start')
-    } else if (active.current && session?.attempt_id !== active.current.aid) {
-      mic.track.enabled = false
-      mic.node.port.postMessage('discard')
-      active.current = null
-    } else if (session?.phase === 'uploading' && active.current) {
-      mic.node.port.postMessage('stop')
+    if (!mic || !pictureKey) return
+    const picture = {
+      key: pictureKey, sid: session.id, revision: session.revision,
+      clips: new Map(), recent: false, speaking: false, settling: false,
+      recentJob: null, recovered: null, recoveryJob: null,
     }
-  }, [session, enabled, pending])
+    capture.current = picture
+    setReport({
+      key: pictureKey, revision: picture.revision, candidates: [], recent: false,
+      speaking: false, settling: false, sequence: ++counters.current.sequence,
+    })
+    setMessage('')
+    mic.node.port.postMessage({ type: 'picture', key: pictureKey })
+    return () => {
+      mic.track.enabled = false
+      mic.node.port.postMessage({ type: 'picture', key: null })
+      capture.current = null
+    }
+  }, [pictureKey, session?.id, session?.revision])
 
   useEffect(() => {
-    if (!pending || !token) return
+    const mic = microphone.current
+    if (!mic || !pictureKey) return
+    const listening = canListen && !previewing
+    mic.node.port.postMessage({ type: 'monitor', key: pictureKey, enabled: listening })
+    mic.track.enabled = listening
+  }, [canListen, pictureKey, previewing])
+
+  useEffect(() => {
+    if (report?.key !== pictureKey || !canListen) return
     const controller = new AbortController()
-    let timer
-    async function upload() {
-      try {
-        await liveRequest(`/tablet/${pending.sid}/${pending.aid}`, {
-          method: 'PUT', body: pending.wav, token, signal: controller.signal,
-        })
-        if (!controller.signal.aborted) {
-          setPending(null)
-          setMessage('')
-        }
-      } catch (reason) {
-        if (controller.signal.aborted) return
-        if (reason.status && reason.status < 500) {
-          setPending(null)
-          setMessage(reason.message)
-        } else {
-          setMessage('Reconnecting to save the recording…')
-          timer = setTimeout(upload, 1200)
-        }
-      }
-    }
-    upload()
+    const sid = session.id
+    let retry
+    const send = () => liveRequest('/tablet/capture/' + sid, {
+      method: 'PUT', body: report, token, signal: controller.signal,
+    }).catch(error => {
+      if (!controller.signal.aborted && (!error.status || error.status >= 500)) retry = setTimeout(send, 400)
+    })
+    send()
     return () => {
       controller.abort()
-      clearTimeout(timer)
+      clearTimeout(retry)
     }
-  }, [pending, token])
+  }, [canListen, pictureKey, report, session?.id, token])
+
+  useEffect(() => {
+    const picture = capture.current
+    if (!jobId || picture?.key !== pictureKey || !pictureKey) return
+    const job = session.job
+    const controller = new AbortController()
+    const options = { token, signal: controller.signal }
+    const path = '/tablet/capture/' + picture.sid + '/' + job.id
+    let retry
+    async function send(clip) {
+      try {
+        if (!clip?.samples.length) throw Error('No audio was captured.')
+        const wav = await encodeWav(clip.samples, microphone.current.context.sampleRate)
+        const duration = (wav.size - 44) / 32000
+        const query = new URLSearchParams({ start: clip.start, end: Math.min(clip.end, duration) })
+        async function upload() {
+          try {
+            if (job.source === 'suggested' && (picture.speaking || picture.settling
+              || picture.clips.size !== 1 || !picture.clips.has(job.candidate))) {
+              await liveRequest(path, { ...options, method: 'DELETE' })
+              return
+            }
+            await liveRequest(path + '?' + query, { ...options, method: 'PUT', body: wav })
+          } catch (error) {
+            if (!controller.signal.aborted && (!error.status || error.status >= 500)) retry = setTimeout(upload, 600)
+            else if (error.status === 422) await liveRequest(path, { ...options, method: 'DELETE' }).catch(() => {})
+          }
+        }
+        if (!controller.signal.aborted) await upload()
+      } catch {
+        if (!controller.signal.aborted) await liveRequest(path, { ...options, method: 'DELETE' }).catch(() => {})
+      }
+    }
+    if (job.action === 'recent') {
+      picture.recentJob = jobId
+      microphone.current.node.port.postMessage({ type: 'recent', key: pictureKey, job: jobId })
+    } else {
+      send(picture.clips.get(job.candidate))
+    }
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+      if (picture.recentJob === jobId) picture.recentJob = null
+    }
+  }, [jobId, pictureKey, token])
 
   async function join(event) {
     event.preventDefault()
@@ -142,25 +201,41 @@ export default function TabletSession() {
       const source = context.createMediaStreamSource(stream)
       const node = new AudioWorkletNode(context, 'prompt-recorder')
       source.connect(node).connect(context.destination)
-      node.port.onmessage = async ({ data }) => {
-        const capture = active.current
-        if (!capture) return
-        try {
-          if (data === 'started') {
-            await liveRequest(`/tablet/${capture.sid}/${capture.aid}/start`, { method: 'POST', token })
-          } else {
-            track.enabled = false
-            const wav = await encodeWav(data, context.sampleRate)
-            if (active.current === capture) setPending({ ...capture, wav })
-          }
-        } catch (error) {
-          setMessage(error.message)
+      node.port.onmessage = ({ data }) => {
+        const picture = capture.current
+        if (!picture || data.key !== picture.key) return
+        if (data.type === 'recent') {
+          if (data.job !== picture.recentJob || !data.samples.length) return
+          picture.clips.delete(picture.recovered)
+          picture.recovered = ++counters.current.candidate
+          picture.recoveryJob = data.job
+          picture.clips.set(picture.recovered, data)
+        } else if (data.type === 'paused') {
+          picture.speaking = false
+          picture.settling = false
+        } else if (data.type === 'speech') {
+          picture.speaking = data.speaking
+          picture.settling = data.settling
+        } else if (data.type === 'buffered') {
+          picture.recent = true
+        } else if (data.type === 'candidate') {
+          picture.settling = data.settling
+          picture.clips.set(++counters.current.candidate, data)
         }
+        if (picture.clips.size > 4) {
+          picture.clips.delete([...picture.clips.keys()].find(candidate => candidate !== picture.recovered))
+        }
+        setReport({
+          key: picture.key, revision: picture.revision, candidates: [...picture.clips.keys()],
+          recent: picture.recent, speaking: picture.speaking, settling: picture.settling,
+          recovered: picture.recovered, recovery_job: picture.recoveryJob,
+          sequence: ++counters.current.sequence,
+        })
       }
       context.onstatechange = () => {
         if (context.state !== 'running') setEnabled(false)
       }
-      track.addEventListener('ended', () => setEnabled(false))
+      track.onended = () => setEnabled(false)
       microphone.current = { context, stream, node, track }
       setEnabled(true)
     } catch (error) {
@@ -173,9 +248,10 @@ export default function TabletSession() {
   }
 
   const hasPicture = Boolean(token && session)
-  const saving = pending || session?.phase === 'uploading'
-  const recording = !saving && session?.phase === 'recording'
-  const status = saving ? 'Saving recording…' : recording ? 'Recording' : session ? 'Ready' : 'Waiting for the SLP'
+  const saving = canListen && session.job?.action === 'save'
+  const recording = canListen && !saving && report?.key === pictureKey && report.speaking
+  const status = saving ? 'Saving recording…' : recording ? 'Recording' : previewing ? 'Listening paused' :
+    canListen ? 'Listening' : 'Waiting for the SLP'
   return <main className="practice-screen live-tablet">
     <header className="live-tablet-header">
       <div className="live-tablet-brand"><img src={childBrand} alt="" />PronouncedFish</div>

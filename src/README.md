@@ -120,9 +120,20 @@ npm --prefix PronouncedFish/web run dev
 
 On the laptop, open `/slp` on loopback, choose a client, and select **New
 session**. Name the session, generate a pairing code, then open `/join` on the
-iPad, enter the code, and enable its microphone. The laptop advances the
-pictures and controls each recording. Live clips are capped at 25 seconds.
-Review a clip with **Trim** to preview and analyze a shorter selection.
+iPad, enter the code, and enable its microphone. The iPad listens during each
+picture and proposes short clips. On the laptop, play the proposed clip if
+needed, then choose **Save clip and next**. If there are several clips, choose
+the child's response first. For a missed response, **Review last 3 seconds**
+adds a clip you can play and choose before saving. Use **Skip picture** to move
+on without saving a clip.
+The app detects short sound segments and the clinician chooses which clip
+contains the child's response.
+
+The iPad keeps a rolling audio buffer in memory for the current picture.
+Audio requested for playback is relayed through laptop memory, and listening
+briefly pauses so the iPad does not capture playback. Only the accepted clip
+is saved, with up to one second of context on either side where available.
+Use **Trim** to adjust the portion sent for analysis.
 Completed live sessions appear under the client and in **All sessions**. Open a
 live session to rename it, or delete a completed session and its clips.
 The original recordings and session metadata stay in the ignored
