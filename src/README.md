@@ -121,9 +121,11 @@ npm --prefix PronouncedFish/web run dev
 On the laptop, open `/slp` on loopback, choose a client, and select **New
 session**. Name the session, generate a pairing code, then open `/join` on the
 iPad, enter the code, and enable its microphone. The iPad listens during each
-picture and proposes short clips. On the laptop, use **Next picture** to
-accept one suggested clip, or play and choose a clip when there are several.
-For a missed response, use **Use last few seconds** or **Skip picture**.
+picture and proposes short clips. On the laptop, play the proposed clip if
+needed, then choose **Save clip and next**. If there are several clips, choose
+the child's response first. For a missed response, **Review last 3 seconds**
+adds a clip you can play and choose before saving. Use **Skip picture** to move
+on without saving a clip.
 The app detects short sound segments and the clinician chooses which clip
 contains the child's response.
 

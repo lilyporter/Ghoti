@@ -17,31 +17,36 @@ export async function liveRequest(path, { method = 'GET', body, token, signal } 
   return data
 }
 
-export function useLive(path, token, interval = 500) {
+export function useLive(path, token, interval = 500, requestTimeout = 0) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   useEffect(() => {
     if (!path) return
-    const controller = new AbortController()
-    let timer
+    let stopped = false
+    let request, timer, timeout
     async function poll() {
+      request = new AbortController()
+      if (requestTimeout) timeout = setTimeout(() => request.abort(), requestTimeout)
       try {
-        const value = await liveRequest(path, { token, signal: controller.signal })
-        if (!controller.signal.aborted) {
+        const value = await liveRequest(path, { token, signal: request.signal })
+        if (!stopped) {
           setData(value)
           setError(null)
         }
       } catch (reason) {
-        if (!controller.signal.aborted) setError(reason)
+        if (!stopped) setError(reason)
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, interval)
+        clearTimeout(timeout)
+        if (!stopped) timer = setTimeout(poll, interval)
       }
     }
     poll()
     return () => {
-      controller.abort()
+      stopped = true
+      request?.abort()
       clearTimeout(timer)
+      clearTimeout(timeout)
     }
-  }, [path, token, interval])
+  }, [path, token, interval, requestTimeout])
   return [data, error]
 }

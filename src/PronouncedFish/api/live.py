@@ -54,6 +54,8 @@ class CaptureReport(BaseModel):
     sequence: int = Field(ge=0)
     candidates: list[int] = Field(max_length=4)
     recent: bool
+    recovered: int | None = Field(default=None, ge=1)
+    recovery_job: UUID | None = None
     speaking: bool
     settling: bool
 
@@ -148,7 +150,7 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
         key = (session["id"], session["revision"])
         if capture.get("key") != key:
             capture.clear()
-            capture.update(key=key, candidates=[], recent=False, speaking=False, settling=False,
+            capture.update(key=key, candidates=[], recent=False, recovered=None, speaking=False, settling=False,
                            job=None, preview=None, error=None, sequence=-1, monitor_after=0)
         job = capture["job"]
         if job and monotonic() - job["started"] > 8:
@@ -200,8 +202,9 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             active = state["sessions"].get(state["active"])
             code = pairing.get("code") if pairing.get("expires", 0) > time() else None
             draft = picture_capture(active) if active else None
-            status = {name: draft[name] for name in ("candidates", "recent", "speaking", "settling", "error")} | {
+            status = {name: draft[name] for name in ("candidates", "recent", "recovered", "speaking", "settling", "error")} | {
                 "saving": bool(draft["job"] and draft["job"]["action"] == "save"),
+                "recovering": bool(draft["job"] and draft["job"]["action"] == "recent"),
                 "revision": active["revision"],
                 "previewing": draft["monitor_after"] > monotonic() or bool(draft["job"] and draft["job"]["action"] == "preview"),
             } if draft else None
@@ -269,8 +272,12 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
                 raise HTTPException(409, "This picture is no longer active.")
             draft = picture_capture(session)
             if body.sequence > draft["sequence"]:
-                draft.update(candidates=body.candidates, recent=body.recent, speaking=body.speaking,
-                             settling=body.settling, sequence=body.sequence)
+                recovered = body.recovered if body.recovered in body.candidates else None
+                draft.update(candidates=body.candidates, recent=body.recent, recovered=recovered,
+                             speaking=body.speaking, settling=body.settling, sequence=body.sequence)
+                job = draft["job"]
+                if recovered and job and job["action"] == "recent" and job["id"] == str(body.recovery_job):
+                    draft.update(job=None, error=None)
             return {"received": True}
 
     @laptop.get("/sessions")
@@ -354,22 +361,21 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             elif action == "cancel":
                 draft.update(job=None, preview=None, error=None)
                 return session
-            elif draft["job"] and draft["job"]["action"] == "save":
-                raise HTTPException(409, "Wait for the clip to save or cancel.")
+            elif draft["job"] and draft["job"]["action"] in {"save", "recent"}:
+                raise HTTPException(409, "Wait for the clip or cancel.")
             elif action in {"capture", "recent"}:
                 if time() - mic_ready_at >= 4:
-                    raise HTTPException(409, "Reconnect the iPad to save a clip.")
-                manual = action == "recent" or not body.suggested
-                if action == "recent":
-                    if not draft["recent"]:
-                        raise HTTPException(409, "No recent audio is available.")
-                elif body.candidate not in draft["candidates"]:
+                    raise HTTPException(409, "Reconnect the iPad to retrieve a clip.")
+                if action == "recent" and not draft["recent"]:
+                    raise HTTPException(409, "No recent audio is available.")
+                if action == "capture" and body.candidate not in draft["candidates"]:
                     raise HTTPException(409, "That clip is unavailable. Choose another clip.")
-                elif body.suggested and (len(draft["candidates"]) != 1 or draft["speaking"] or draft["settling"]):
+                if body.suggested and (len(draft["candidates"]) != 1 or draft["recovered"]
+                                       or draft["speaking"] or draft["settling"]):
                     raise HTTPException(409, "The suggestion changed. Check the clips and try again.")
-                draft.update(job={"id": str(uuid4()), "candidate": body.candidate if action == "capture" else None,
-                                  "action": "save", "started": monotonic(),
-                                  "source": "manual" if manual else "suggested"}, preview=None, error=None)
+                draft.update(job={"id": str(uuid4()), "candidate": body.candidate,
+                                  "action": "recent" if action == "recent" else "save", "started": monotonic(),
+                                  "source": "suggested" if body.suggested else "manual"}, preview=None, error=None)
                 return session
             elif action == "retry":
                 session["revision"] += 1
@@ -394,7 +400,7 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             if state["active"] != str(sid) or session["revision"] != revision or time() - mic_ready_at >= 4:
                 raise HTTPException(409, "This picture is no longer available.")
             draft = picture_capture(session)
-            if candidate not in draft["candidates"] or draft["job"] and draft["job"]["action"] == "save":
+            if candidate not in draft["candidates"] or draft["job"] and draft["job"]["action"] in {"save", "recent"}:
                 raise HTTPException(409, "This clip is no longer available.")
             job = {"id": str(uuid4()), "candidate": candidate, "action": "preview", "started": monotonic()}
             draft.update(job=job, preview=None, error=None)
@@ -459,6 +465,12 @@ def live_router(directory, manifest, recognize, compare, read_json, write_json):
             if job["action"] == "preview":
                 draft.update(preview={"id": job["id"], "candidate": job["candidate"], "audio": selected_wav(data, rate, trim, playback=True)}, job=None)
                 return {"received": True}
+            if job["action"] != "save":
+                raise HTTPException(409, "This clip is not ready to save.")
+            if job["source"] == "suggested" and (draft["candidates"] != [job["candidate"]]
+                                                   or draft["speaking"] or draft["settling"]):
+                draft.update(job=None, error="The suggested clip changed. Review the clips and try again.")
+                raise HTTPException(409, draft["error"])
             path = audio_path(sid, job_id)
             with NamedTemporaryFile(dir=directory, delete=False) as temporary:
                 temporary.write(content)
