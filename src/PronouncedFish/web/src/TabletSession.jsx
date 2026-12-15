@@ -44,9 +44,9 @@ export default function TabletSession() {
   const microphone = useRef(null)
   const capture = useRef(null)
   const counters = useRef({ candidate: 0, sequence: 0 })
-  const [session, connection] = useLive(token ? '/tablet?ready=' + (enabled && visible) : null, token)
-  const canListen = enabled && visible && !connection && session?.phase === 'ready'
-  const pictureKey = canListen ? session.id + ':' + session.revision : null
+  const [session, connection] = useLive(token ? '/tablet?ready=' + (enabled && visible) : null, token, 500, 3000)
+  const pictureKey = enabled && visible && session?.phase === 'ready' ? session.id + ':' + session.revision : null
+  const canListen = Boolean(pictureKey && !connection)
   const jobId = canListen ? session.job?.id : null
   const previewing = canListen && session.previewing
 
@@ -83,7 +83,8 @@ export default function TabletSession() {
     if (!mic || !pictureKey) return
     const picture = {
       key: pictureKey, sid: session.id, revision: session.revision,
-      clips: new Map(), recent: false, speaking: false, settling: false, recentJob: null,
+      clips: new Map(), recent: false, speaking: false, settling: false,
+      recentJob: null, recovered: null, recoveryJob: null,
     }
     capture.current = picture
     setReport({
@@ -102,12 +103,13 @@ export default function TabletSession() {
   useEffect(() => {
     const mic = microphone.current
     if (!mic || !pictureKey) return
-    mic.node.port.postMessage({ type: 'monitor', key: pictureKey, enabled: !previewing })
-    mic.track.enabled = !previewing
-  }, [pictureKey, previewing])
+    const listening = canListen && !previewing
+    mic.node.port.postMessage({ type: 'monitor', key: pictureKey, enabled: listening })
+    mic.track.enabled = listening
+  }, [canListen, pictureKey, previewing])
 
   useEffect(() => {
-    if (report?.key !== pictureKey || !pictureKey) return
+    if (report?.key !== pictureKey || !canListen) return
     const controller = new AbortController()
     const sid = session.id
     let retry
@@ -121,7 +123,7 @@ export default function TabletSession() {
       controller.abort()
       clearTimeout(retry)
     }
-  }, [pictureKey, report, session?.id, token])
+  }, [canListen, pictureKey, report, session?.id, token])
 
   useEffect(() => {
     const picture = capture.current
@@ -139,6 +141,11 @@ export default function TabletSession() {
         const query = new URLSearchParams({ start: clip.start, end: Math.min(clip.end, duration) })
         async function upload() {
           try {
+            if (job.source === 'suggested' && (picture.speaking || picture.settling
+              || picture.clips.size !== 1 || !picture.clips.has(job.candidate))) {
+              await liveRequest(path, { ...options, method: 'DELETE' })
+              return
+            }
             await liveRequest(path + '?' + query, { ...options, method: 'PUT', body: wav })
           } catch (error) {
             if (!controller.signal.aborted && (!error.status || error.status >= 500)) retry = setTimeout(upload, 600)
@@ -150,8 +157,8 @@ export default function TabletSession() {
         if (!controller.signal.aborted) await liveRequest(path, { ...options, method: 'DELETE' }).catch(() => {})
       }
     }
-    if (job.candidate === null) {
-      picture.recentJob = { id: jobId, send }
+    if (job.action === 'recent') {
+      picture.recentJob = jobId
       microphone.current.node.port.postMessage({ type: 'recent', key: pictureKey, job: jobId })
     } else {
       send(picture.clips.get(job.candidate))
@@ -159,7 +166,7 @@ export default function TabletSession() {
     return () => {
       controller.abort()
       clearTimeout(retry)
-      if (picture.recentJob?.id === jobId) picture.recentJob = null
+      if (picture.recentJob === jobId) picture.recentJob = null
     }
   }, [jobId, pictureKey, token])
 
@@ -198,11 +205,12 @@ export default function TabletSession() {
         const picture = capture.current
         if (!picture || data.key !== picture.key) return
         if (data.type === 'recent') {
-          if (data.job === picture.recentJob?.id) picture.recentJob.send(data)
-          return
-        }
-        if (data.type === 'paused') {
-          picture.recent = false
+          if (data.job !== picture.recentJob || !data.samples.length) return
+          picture.clips.delete(picture.recovered)
+          picture.recovered = ++counters.current.candidate
+          picture.recoveryJob = data.job
+          picture.clips.set(picture.recovered, data)
+        } else if (data.type === 'paused') {
           picture.speaking = false
           picture.settling = false
         } else if (data.type === 'speech') {
@@ -213,11 +221,14 @@ export default function TabletSession() {
         } else if (data.type === 'candidate') {
           picture.settling = data.settling
           picture.clips.set(++counters.current.candidate, data)
-          if (picture.clips.size > 4) picture.clips.delete(picture.clips.keys().next().value)
+        }
+        if (picture.clips.size > 4) {
+          picture.clips.delete([...picture.clips.keys()].find(candidate => candidate !== picture.recovered))
         }
         setReport({
           key: picture.key, revision: picture.revision, candidates: [...picture.clips.keys()],
           recent: picture.recent, speaking: picture.speaking, settling: picture.settling,
+          recovered: picture.recovered, recovery_job: picture.recoveryJob,
           sequence: ++counters.current.sequence,
         })
       }

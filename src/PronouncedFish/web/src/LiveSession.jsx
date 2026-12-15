@@ -5,7 +5,7 @@ import { AttemptRow, AttemptsTable, formatSessionDate, ReviewHeading } from './S
 import TranscriptionEditor from './TranscriptionEditor'
 import useSessionAudio from './useSessionAudio'
 import AudioTrimTimeline from './AudioTrimTimeline'
-import CompletedSessionReview from './CompletedSessionReview'
+import CompletedSessionReview, { hasNoTranscription } from './CompletedSessionReview'
 import LiveCapture from './LiveCapture'
 import './live-session.css'
 
@@ -98,14 +98,15 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
     ? [attemptLabel, 'Clip chosen manually'].filter(Boolean).join(' · ') : attemptLabel
   const retryAnalysis = attempt.analysis_error && <button className="dash-text-button" ref={retryButton} aria-disabled={busy}
     onClick={busy ? undefined : analyze}>{busy ? 'Retrying…' : 'Retry analysis'}</button>
-  let pendingLabel = 'Analyzing…'
+  const noTranscription = session.completed_at && hasNoTranscription(attempt)
+  let pendingLabel = noTranscription ? <div className="session-review-status">No transcription</div> : 'Analyzing…'
   if (attempt.analysis_error) {
     pendingLabel = session.completed_at ? <div className="session-review-status">
       <span>Analysis unavailable</span>{retryAnalysis}
     </div> : 'Analysis unavailable'
   }
 
-  return <AttemptRow word={target.word} expected={target.target} result={result} metadata={metadata} hidden={hidden}
+  return <AttemptRow word={target.word} expected={target.target} result={noTranscription ? null : result} metadata={metadata} hidden={hidden}
     pendingLabel={pendingLabel} onPlay={playRecording} playing={isPlaying}
     onEdit={result ? () => { playback.clearError(); setTranscribing(true) } : undefined}
     details={details} detailsId={trimId} detailsVisible={editing} error={!editing && error} actions={<>
@@ -128,6 +129,8 @@ export default function LiveSession({ record, sessionId, returnHref, fromAll }) 
   const [busy, setBusy] = useState(false)
   const [rename, setRename] = useState(null)
   const [trimAttempt, setTrimAttempt] = useState(null)
+  const workspace = useRef(null)
+  const captureFocusRevision = useRef(null)
   const confirmation = useRef(null)
   const [deleteError, setDeleteError] = useState('')
   const { patient } = record
@@ -179,7 +182,21 @@ export default function LiveSession({ record, sessionId, returnHref, fromAll }) 
   }
 
   const connected = Boolean(controller?.ready && !connection)
-  const command = (action, details) => act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
+  useEffect(() => {
+    if (captureFocusRevision.current === null || session?.revision === captureFocusRevision.current) return
+    captureFocusRevision.current = null
+    if (document.activeElement !== document.body) return
+    const heading = workspace.current?.querySelector(done ? 'h1' : '[data-capture-heading]')
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+  }, [done, session?.revision])
+
+  const command = (action, details) => {
+    if (['capture', 'finish', 'next', 'retry', 'skip'].includes(action)) captureFocusRevision.current = session.revision
+    act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
+  }
   const renderRecording = (attempt, hidden = false, focusAfterAnalysis) => <RecordingReview key={attempt.id} session={session} patient={patient} attempt={attempt}
     playback={playback} editing={trimAttempt === attempt.id} hidden={hidden} focusAfterAnalysis={focusAfterAnalysis}
     onToggleTrim={open => setTrimAttempt(current => open ? attempt.id : current === attempt.id ? null : current)} />
@@ -196,7 +213,7 @@ export default function LiveSession({ record, sessionId, returnHref, fromAll }) 
       <button className="live-button" type="button" disabled={busy} onClick={() => setRename(null)}>Cancel</button>
     </form>}
   </div>
-  return <div className="live-workspace">
+  return <div className="live-workspace" ref={workspace}>
     <a className="workspace-back" href={returnHref}><span aria-hidden="true">←</span><span className="dash-action-label">{fromAll ? 'Back to all sessions' : `Back to ${patient.name.split(' ')[0]}’s sessions`}</span></a>
     {available && done ? <div className="session-review-heading">
       <div className="dash-profile">
