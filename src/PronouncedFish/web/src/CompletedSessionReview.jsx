@@ -1,8 +1,13 @@
 ﻿import { useRef, useState } from 'react'
 import './session-review.css'
 
+export function hasNoTranscription(attempt) {
+  return Boolean(attempt.result && !attempt.clinician_transcription
+    && (attempt.result.recognition.status === 'unassessable' || !attempt.result.recognition.recognized_phones.length))
+}
+
 function isReviewItem(attempt) {
-  return attempt.capture_source === 'manual' || Boolean(attempt.analysis_error)
+  return attempt.capture_source === 'manual' || Boolean(attempt.analysis_error) || hasNoTranscription(attempt)
 }
 
 export default function CompletedSessionReview({ session, rows, playback, renderRecording }) {

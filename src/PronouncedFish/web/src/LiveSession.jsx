@@ -5,7 +5,7 @@ import { AttemptRow, AttemptsTable, formatSessionDate, ReviewHeading } from './S
 import TranscriptionEditor from './TranscriptionEditor'
 import useSessionAudio from './useSessionAudio'
 import AudioTrimTimeline from './AudioTrimTimeline'
-import CompletedSessionReview from './CompletedSessionReview'
+import CompletedSessionReview, { hasNoTranscription } from './CompletedSessionReview'
 import LiveCapture from './LiveCapture'
 import './live-session.css'
 
@@ -98,14 +98,15 @@ function RecordingReview({ session, patient, attempt, playback, editing, onToggl
     ? [attemptLabel, 'Clip chosen manually'].filter(Boolean).join(' · ') : attemptLabel
   const retryAnalysis = attempt.analysis_error && <button className="dash-text-button" ref={retryButton} aria-disabled={busy}
     onClick={busy ? undefined : analyze}>{busy ? 'Retrying…' : 'Retry analysis'}</button>
-  let pendingLabel = 'Analyzing…'
+  const noTranscription = session.completed_at && hasNoTranscription(attempt)
+  let pendingLabel = noTranscription ? <div className="session-review-status">No transcription</div> : 'Analyzing…'
   if (attempt.analysis_error) {
     pendingLabel = session.completed_at ? <div className="session-review-status">
       <span>Analysis unavailable</span>{retryAnalysis}
     </div> : 'Analysis unavailable'
   }
 
-  return <AttemptRow word={target.word} expected={target.target} result={result} metadata={metadata} hidden={hidden}
+  return <AttemptRow word={target.word} expected={target.target} result={noTranscription ? null : result} metadata={metadata} hidden={hidden}
     pendingLabel={pendingLabel} onPlay={playRecording} playing={isPlaying}
     onEdit={result ? () => { playback.clearError(); setTranscribing(true) } : undefined}
     details={details} detailsId={trimId} detailsVisible={editing} error={!editing && error} actions={<>
