@@ -110,6 +110,8 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
   const [title, setTitle] = useState('Sunny Reef')
   const [rename, setRename] = useState(null)
   const [trimAttempt, setTrimAttempt] = useState(null)
+  const workspace = useRef(null)
+  const captureFocusRevision = useRef(null)
   const confirmation = useRef(null)
   const [deleteError, setDeleteError] = useState('')
   const { patient } = record
@@ -164,8 +166,22 @@ export default function LiveSession({ record, sessionId, recordHref, returnHref,
   const active = controller?.session
   const activeName = records.find(item => item.patient.id === active?.client_id)?.patient.name
   const connected = Boolean(controller?.ready && !connection)
-  const command = (action, details) => act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
-  return <div className="live-workspace">
+  useEffect(() => {
+    if (captureFocusRevision.current === null || session?.revision === captureFocusRevision.current) return
+    captureFocusRevision.current = null
+    if (document.activeElement !== document.body) return
+    const heading = workspace.current?.querySelector(done ? 'h1' : '[data-capture-heading]')
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+  }, [done, session?.revision])
+
+  const command = (action, details) => {
+    if (['capture', 'finish', 'next', 'retry', 'skip'].includes(action)) captureFocusRevision.current = session.revision
+    act(`/sessions/${sessionId}/command`, { action, revision: session.revision, ...details })
+  }
+  return <div className="live-workspace" ref={workspace}>
     <a className="workspace-back" href={returnHref}><span aria-hidden="true">←</span><span className="dash-action-label">{fromAll ? 'Back to all sessions' : `Back to ${patient.name.split(' ')[0]}’s sessions`}</span></a>
     <ReviewHeading patient={patient} label={available ? session.title : 'Live session'}
       completedAt={available ? session.completed_at : null} reviewed={reviewRows.filter(row => row.reviewed).length} total={reviewRows.length} />

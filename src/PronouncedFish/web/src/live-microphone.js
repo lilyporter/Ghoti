@@ -7,7 +7,14 @@ class PromptRecorder extends AudioWorkletProcessor {
       if (data.type === 'picture') this.reset(data.key)
       if (data.type === 'monitor' && data.key === this.key) {
         if (!data.enabled) {
-          this.reset(this.key)
+          this.frameLength = 0
+          this.energy = 0
+          this.onset = 0
+          this.speechStart = null
+          this.lastVoice = 0
+          this.cooldown = false
+          this.clips = []
+          this.resumeAt = this.position
           this.port.postMessage({ type: 'paused', key: this.key })
         }
         this.monitoring = data.enabled
@@ -22,6 +29,7 @@ class PromptRecorder extends AudioWorkletProcessor {
     this.monitoring = false
     this.ring.fill(0)
     this.position = 0
+    this.resumeAt = 0
     this.energy = 0
     this.frameLength = 0
     this.noise = 0.001
@@ -72,7 +80,7 @@ class PromptRecorder extends AudioWorkletProcessor {
       const limit = this.position - this.speechStart >= sampleRate * 8
       if (limit || this.position - this.lastVoice >= sampleRate * 0.22) {
         // Preserve brief low-energy sounds at the speech edges for analysis.
-        const start = Math.max(0, this.speechStart - Math.round(sampleRate * 0.06))
+        const start = Math.max(this.resumeAt, this.speechStart - Math.round(sampleRate * 0.06))
         const end = Math.min(this.position, this.lastVoice + Math.round(sampleRate * 0.08))
         this.clips.push({ start, end })
         this.speechStart = null
@@ -88,7 +96,7 @@ class PromptRecorder extends AudioWorkletProcessor {
 
     while (this.clips.length && this.clips[0].end + sampleRate <= this.position) {
       const { start, end } = this.clips.shift()
-      const begin = Math.max(0, start - sampleRate, this.position - this.ring.length)
+      const begin = Math.max(this.resumeAt, start - sampleRate, this.position - this.ring.length)
       const samples = this.copy(begin, end + sampleRate)
       this.port.postMessage({
         type: 'candidate', key: this.key, samples, settling: this.clips.length > 0,
